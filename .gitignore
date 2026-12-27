@@ -227,3 +227,10 @@ __marimo__/
 
 # macOS
 .DS_Store
+
+# Installed by `nstack init` when we use nstack on itself. The source is in skills/ and hooks/.
+# .agents/docs/ is ours, so it's kept.
+/.agents/*
+!/.agents/docs/
+/.claude/skills/nstack
+/.codex/
