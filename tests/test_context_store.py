@@ -123,6 +123,18 @@ class ContextStoreTest(unittest.TestCase):
         self.save(self.repo, draft("Auth", "completed", task="feat/a:auth"))
         self.assertNotIn("feat/a:auth", {row["task"] for row in self.rows(tree, "--open", "--all")})
 
+    def test_the_home_copy_is_listed_and_outlives_the_original(self):
+        # Named to sort after the home folder, as ~/gitrepos does.
+        tree, other = self.worktree("z", "--detach"), self.worktree("y", "--detach")
+        old = self.old_save(tree, "20250101-000000-auth.md", "none")
+        self.assertEqual(self.rows(tree)[0]["path"], str(old))
+        self.save(self.repo, draft("New"))
+        copy = str(self.contexts / "owner/repo/detached-z" / old.name)
+        self.assertEqual([row["path"] for row in self.rows(tree, "--open")], [copy])
+        old.unlink()
+        self.assertEqual([row["path"] for row in self.rows(tree, "--open")], [copy])
+        self.assertEqual(self.rows(other), [])
+
     def test_falls_back_to_the_worktree_then_copies_home(self):
         self.block_home()
         tree = self.worktree("a", "-b", "a")
