@@ -106,7 +106,7 @@ decision on purpose, so the agent keeps going long enough to save.
 - **The record is the consent model.** A file whose content matches neither the record nor what we
   are about to write is the user's, and is never replaced without `--force`.
 - **`nstack.json` is the choice, `.agents/.nstack.json` is the record.** The first is the user's to
-  edit and commit. A skill listed there that this version of nstack doesn't have stays listed, with
+  edit and commit. An empty list means no skills, not a missing choice. A skill listed there that this version of nstack doesn't have stays listed, with
   a warning, because it may come from a newer version.
 - **A new skill needs a `{{skill}}` line in `templates/AGENTS.md`**, or agents in the target repo
   are never told it exists. Skills it calls go in its own `metadata.requires`.

@@ -55,7 +55,7 @@ async function choose(named: string[], options: Options, list: Question): Promis
   if (options.all && named.length) stop("use either --all or skill names, not both.");
   if (options.all) return list.items.map((item) => item.name);
   if (named.length) return named;
-  if (options.yes && list.chosen?.length) return list.chosen;
+  if (options.yes && list.chosen) return list.chosen;
   if (!interactive()) stop(`there is no terminal to show the list in. Name the skills, or use --all${list.chosen ? " or --yes" : ""}.`);
   return await pick({ ...list, chosen: list.chosen ?? [] }) ?? stop("cancelled.");
 }
@@ -114,7 +114,7 @@ async function init(named: string[], options: Options): Promise<void> {
   const after = [...all.keys()].sort();
   apply(repo.root, after, repo.old, options.force, unknown);
   report(repo, after, all, unknown);
-  nextSteps(repo, after);
+  if (after.length) nextSteps(repo, after);
   outro("Done");
 }
 
@@ -143,8 +143,8 @@ async function add(named: string[], options: Options): Promise<void> {
 
 async function remove(named: string[], options: Options): Promise<void> {
   const repo = targetRepo();
-  if (!repo.names) stop(`this repo has no nstack skills to remove.${repo.wanted ? ` To install the ones in ${CONFIG}, run \`nstack init\`.` : ""}`);
-  const current = repo.wanted ?? [];
+  if (!repo.names) stop(`this repo has no nstack skills to remove.${repo.wanted?.length ? ` To install the ones in ${CONFIG}, run \`nstack init\`.` : ""}`);
+  const current = [...new Set([...repo.wanted ?? [], ...repo.names])].sort(); // a skill can be off the list but still here
   const skills = readSkills();
   // A skill that has since left nstack can still be removed.
   const here = current.map((name) => skills.find((skill) => skill.name === name) ?? { name, about: "Not in this version of nstack", requires: [] });
@@ -174,11 +174,11 @@ async function remove(named: string[], options: Options): Promise<void> {
 async function refresh(options: Options): Promise<void> {
   const repo = openRepo();
   if (!repo?.wanted || repo.root === fs.realpathSync(SOURCE)) return outro("Done");
-  if (!repo.names) return outro(`The skills in ${CONFIG} aren't installed here yet. Run \`nstack init\`.`);
   const skills = readSkills();
   const { known, unknown } = split(repo, skills);
+  if (!repo.names && known.length) return outro(`The skills in ${CONFIG} aren't installed here yet. Run \`nstack init\`.`);
   const after = [...withRequired(skills, known).keys()].sort();
-  const changes = after.length ? outdated(repo, after, unknown) : [];
+  const changes = outdated(repo, after, unknown);
   const name = paint("bold", path.basename(repo.root));
   if (!changes.length) {
     step(`The skills in ${name} are up to date`);

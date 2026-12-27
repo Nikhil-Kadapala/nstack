@@ -353,6 +353,33 @@ class CliTest(unittest.TestCase):
         self.init(ok=False)
         self.assertEqual(outside.read_text(), '{"skills": ["okf"]}')
 
+    def test_config_that_leaves_nothing_to_install(self):
+        """An empty list is a choice too, and so is one with only skills we don't have."""
+        for names in ([], ["from-the-future"]):
+            with self.subTest(names=names):
+                config = json.dumps({"skills": names})
+                self.write("nstack.json", config)
+                before = files(self.root)
+                self.assertEqual("from-the-future" in self.nstack("init", "--yes"), bool(names))
+                self.assertEqual(files(self.root), before)
+
+                self.init("okf")
+                self.write("nstack.json", config)
+                self.assertIn("okf", self.nstack("refresh"))
+                self.assertIn("okf", self.skills())
+                self.assertIn("- okf", self.nstack("refresh", "--yes"))
+                self.assertEqual(files(self.root), before)
+                done = self.nstack("refresh")
+                self.assertIn("up to date", done)
+                self.assertNotIn("nstack init", done)
+
+                # Still installed, but no longer listed: "remove" can take it out by name.
+                self.init("okf")
+                self.write("nstack.json", config)
+                self.nstack("remove", "okf")
+                self.assertEqual(files(self.root), before)
+        (self.root / "nstack.json").unlink()
+
     def test_install_from_before_the_config_gets_one(self):
         self.init("okf")
         (self.root / "nstack.json").unlink()

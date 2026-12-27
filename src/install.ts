@@ -220,7 +220,8 @@ function readConfig(root: string): Config {
 function newConfig(root: string, names: string[]): string | null | undefined {
   const { skills, ...rest } = readConfig(root);
   const wanted = [...new Set(names)].sort();
-  if (!wanted.length) return skills === undefined ? undefined : Object.keys(rest).length ? toJson(rest) : null;
+  // An empty list that's already there is the user's choice, so it stays.
+  if (!wanted.length) return !skills?.length ? undefined : Object.keys(rest).length ? toJson(rest) : null;
   if (skills && [...new Set(skills)].sort().join("\n") === wanted.join("\n")) return undefined;
   return toJson({ ...rest, skills: wanted });
 }
@@ -353,7 +354,7 @@ export function openRepo(): Repo | null {
 
 /** What installing these skills again would change: skill names, and paths of other files. */
 export function outdated({ root, old }: Repo, names: string[], unknown: string[]): string[] {
-  const files = newFiles(names);
+  const files = names.length ? newFiles(names) : new Map<string, NewFile>();
   const changed = [...new Set([...files.keys(), ...Object.keys(old.files)])].filter((name) => {
     const file = files.get(name);
     return !file || digest(file.content) !== old.files[name];
