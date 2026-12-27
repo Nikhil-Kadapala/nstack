@@ -26,46 +26,48 @@ interface HookGroup {
 type Hooks = Record<string, HookGroup[]>;
 type Settings = { hooks?: Hooks; [key: string]: unknown };
 
-const HELP = `Pick skills from this repo and set them up as a plugin in the git repo you run it from.
+const HELP = `Choose skills from nstack and build a plugin with them in the git repo you run it from.
 
-    init-skills                  choose from a list; run again to change or refresh
-    init-skills --skills a,b     skip the list; "all" takes every skill
-    init-skills --force          also replace files you edited or that were already there
-    init-skills --remove         take out everything init-skills added
+    nstack-init                  choose from a list; run again to change or refresh
+    nstack-init --skills a,b     skip the list and take exactly these; "all" takes every skill
+    nstack-init --force          also replace files you edited or that were already there
+    nstack-init --remove         take out everything nstack-init added
+
+The list starts with context-save, context-restore and plan-eng-review ticked.
 
 It creates:
-    .agents/skills, .agents/hooks                  the only copy of the files
-    .claude/skills, .codex/skills                  links to .agents/skills
-    .claude-plugin, .codex-plugin                  plugin manifests
-    .claude/settings.json, .codex/hooks.json       the context-save hook, merged with what's there
-    AGENTS.md, CLAUDE.md                           a marked section that points agents to all this
-    .agents/docs/index.md                          the start of the repo's own docs
+    .agents/                       the plugin: its manifest, skills and hooks
+    .claude/skills/nstack          a link to .agents, where Claude Code finds the plugin
+    .codex/skills                  a link to .agents/skills
+    .codex/hooks.json              the context-save hook for Codex, merged with what's there
+    AGENTS.md, CLAUDE.md           a marked section that points agents to all this
+    .agents/docs/index.md          the start of the repo's own docs
 
-If .claude/skills or .codex/skills is already a real folder, each skill is linked inside it.
 The hook comes with the context-save skill. A skill that calls others lists them in its
 SKILL.md under metadata.requires, and they are added too.
-The docs come with the agent-docs skill. They belong to the repo: init-skills creates the
+The docs come with the agent-docs skill. They belong to the repo: nstack-init creates the
 index if there isn't one, and never changes or deletes it after that.
 Nothing is written until every check passes. Your other skills, hooks and instructions are kept.
 `;
 
 const SOURCE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const JUNK = new Set([".DS_Store", "__pycache__"]);
-const RECORD = ".agents/.init-skills.json"; // what we installed, so a refresh can spot your edits
+const DEFAULTS = ["context-save", "context-restore", "plan-eng-review"]; // ticked on the first run
+const PLUGIN_LINK = ".claude/skills/nstack"; // Claude Code loads a folder here that has a plugin manifest
+const OLD_RECORD = ".agents/.init-skills.json"; // the name before the command was renamed
+const RECORD = ".agents/.nstack-init.json"; // what we installed, so a refresh can spot your edits
 const HOOK_SKILL = "context-save";
 const HOOK_SCRIPT = "context_usage_hook.py";
 const DOCS_SKILL = "agent-docs";
 const DOCS_INDEX = ".agents/docs/index.md";
 const INSTRUCTIONS = ["AGENTS.md", "CLAUDE.md"];
 const IMPORT = "@AGENTS.md"; // how CLAUDE.md includes AGENTS.md
-const START = "<!-- nstack:start (init-skills replaces this section; write your own notes outside it) -->";
+const START = "<!-- nstack:start (nstack-init replaces this section; write your own notes outside it) -->";
 const SECTION = /<!-- nstack:start\b[^\n]*-->[\s\S]*?<!-- nstack:end -->/;
 const HOOK_EVENTS = ["Stop", "PostToolUse"];
-// Settings file and how to find the repo root, for each agent that runs our hooks.
-const HOOK_CONFIGS: Record<string, [file: string, root: string]> = {
-  claude: [".claude/settings.json", "$CLAUDE_PROJECT_DIR"],
-  codex: [".codex/hooks.json", "$(git rev-parse --show-toplevel)"],
-};
+const CODEX_HOOKS = ".codex/hooks.json";
+// Claude Code gets the hook from the plugin. Older versions put it in this file, so it's still cleaned.
+const HOOK_CONFIGS = [".claude/settings.json", CODEX_HOOKS];
 
 class Stop extends Error {}
 function stop(reason: string): never {
@@ -110,20 +112,19 @@ function walk(folder: string): string[] {
 /** Everything to install: path in the target repo -> { content, mode }. */
 function newFiles(names: string[]): Map<string, NewFile> {
   const sources = names.flatMap((name) => walk(path.join(SOURCE, "skills", name)));
-  if (names.includes(HOOK_SKILL)) sources.push(path.join(SOURCE, "hooks", HOOK_SCRIPT));
+  if (names.includes(HOOK_SKILL)) sources.push(...[HOOK_SCRIPT, "hooks.json"].map((name) => path.join(SOURCE, "hooks", name)));
   const files = new Map(sources.map((file): [string, NewFile] => [
     path.posix.join(".agents", path.relative(SOURCE, file).split(path.sep).join("/")),
     { content: fs.readFileSync(file), mode: fs.statSync(file).mode & 0o777 },
   ]));
-  const { $schema, ...manifest } = JSON.parse(fs.readFileSync(path.join(SOURCE, "plugin.json"), "utf8"));
-  const content = Buffer.from(toJson({ ...manifest, skills: "./.agents/skills/" }));
-  for (const agent of Object.keys(HOOK_CONFIGS)) files.set(`.${agent}-plugin/plugin.json`, { content, mode: 0o644 });
+  // Codex reads this manifest too, and names the skills nstack:<skill>.
+  files.set(".agents/.claude-plugin/plugin.json", { content: fs.readFileSync(path.join(SOURCE, ".claude-plugin/plugin.json")), mode: 0o644 });
   return files;
 }
 
-function ourHooks(agent: string, root: string): Hooks {
+function codexHooks(): Hooks {
   // "[ ! -f ] ||": python3 exits 2 on a missing file, which agents treat as "block".
-  const command = `f="${root}/.agents/hooks/${HOOK_SCRIPT}"; [ ! -f "$f" ] || python3 "$f" ${agent}`;
+  const command = `f="$(git rev-parse --show-toplevel)/.agents/hooks/${HOOK_SCRIPT}"; [ ! -f "$f" ] || python3 "$f" codex`;
   return Object.fromEntries(HOOK_EVENTS.map((event) => [event, [{ hooks: [{ type: "command", command, timeout: 10 }] }]]));
 }
 
@@ -191,14 +192,13 @@ function newInstructions(root: string, names: string[]): Map<string, string | nu
   }));
 }
 
-/** Link the whole skills folder, or each skill if the agent already has a real one. */
+/** Codex gets the whole skills folder, or each skill if .codex/skills is already a real one. */
 function wantedLinks(root: string, names: string[]): Map<string, string> {
-  return new Map(Object.keys(HOOK_CONFIGS).flatMap((agent): [string, string][] => {
-    const folder = `.${agent}/skills`;
-    return lstat(path.join(root, folder))?.isDirectory()
-      ? names.map((name) => [`${folder}/${name}`, `../../.agents/skills/${name}`])
-      : [[folder, "../.agents/skills"]];
-  }));
+  const codex = ".codex/skills";
+  const links = lstat(path.join(root, codex))?.isDirectory()
+    ? names.map((name): [string, string] => [`${codex}/${name}`, `../../.agents/skills/${name}`])
+    : [[codex, "../.agents/skills"] as [string, string]];
+  return new Map([[PLUGIN_LINK, "../../.agents"], ...links]);
 }
 
 /** Delete a file or link, then any folders that leaves empty. */
@@ -214,22 +214,29 @@ function apply(root: string, names: string[], old: Installed, force = false): vo
   const at = (name: string): string => path.join(root, name);
   const files = names.length ? newFiles(names) : new Map<string, NewFile>();
   const links = names.length ? wantedLinks(root, names) : new Map<string, string>();
-  const configs = Object.values(HOOK_CONFIGS).map(([name]) => name);
   const docs = names.includes(DOCS_SKILL) ? [DOCS_INDEX] : [];
 
   // Writing through someone else's link could change files outside this repo.
   const folders = new Set<string>();
-  for (const name of [...files.keys(), ...Object.keys(old.files), RECORD, ...configs, ...docs]) {
+  for (const name of [...files.keys(), ...Object.keys(old.files), RECORD, ...HOOK_CONFIGS, ...docs]) {
     for (let folder = path.posix.dirname(name); folder !== "."; folder = path.posix.dirname(folder)) folders.add(folder);
   }
-  for (const name of [...folders, ...configs, ...docs]) {
+  for (const name of [...folders, ...HOOK_CONFIGS, ...docs]) {
     if (lstat(at(name))?.isSymbolicLink()) stop(`${name} is a symlink, which isn't supported.`);
   }
   for (const name of folders) {
     const found = lstat(at(name));
     if (found && !found.isDirectory()) stop(`${name} is in the way of a folder.`);
   }
-  for (const [link, to] of links) if (lstat(at(link)) && !isOurs(at(link), to)) stop(`${link} already exists and isn't ours.`);
+  // A link here would send the plugin's own link somewhere else. An older version made one, which is fine to replace.
+  const skillsFolder = path.posix.dirname(PLUGIN_LINK);
+  const linked = links.size > 0 && lstat(at(skillsFolder))?.isSymbolicLink();
+  const replaceable = linked && isOurs(at(skillsFolder), "../.agents/skills");
+  if (linked && !replaceable) stop(`${skillsFolder} is a symlink, which isn't supported.`);
+  if (replaceable && !(skillsFolder in old.links) && !force) {
+    stop(`${skillsFolder} is already a link to .agents/skills.\nUse --force to replace it with a folder that holds the plugin.`);
+  }
+  for (const [link, to] of links) if (!(replaceable && link === PLUGIN_LINK) && lstat(at(link)) && !isOurs(at(link), to)) stop(`${link} already exists and isn't ours.`);
 
   // Conflicts: files we would replace or delete that aren't exactly what we installed.
   const conflicts = [...new Set([...Object.keys(old.files), ...files.keys()])].sort().filter((name) => {
@@ -243,9 +250,9 @@ function apply(root: string, names: string[], old: Installed, force = false): vo
     stop(`these files were edited here, or were here before:\n  ${conflicts.join("\n  ")}\nUse --force to replace or delete them.`);
   }
 
-  const settings = Object.entries(HOOK_CONFIGS).map(([agent, [name, variable]]): [string, Settings | null] => {
+  const settings = HOOK_CONFIGS.map((name): [string, Settings | null] => {
     try {
-      return [name, mergedHooks(at(name), names.includes(HOOK_SKILL) ? ourHooks(agent, variable) : {})];
+      return [name, mergedHooks(at(name), name === CODEX_HOOKS && names.includes(HOOK_SKILL) ? codexHooks() : {})];
     } catch (error) {
       return stop(`can't read ${name} (${(error as Error).message}).`);
     }
@@ -260,6 +267,7 @@ function apply(root: string, names: string[], old: Installed, force = false): vo
   }
   for (const name of Object.keys(old.files)) if (!files.has(name) && lstat(at(name))) remove(root, name);
   for (const [link, to] of Object.entries(old.links)) if (!links.has(link) && isOurs(at(link), to)) remove(root, link);
+  if (replaceable && lstat(at(skillsFolder))?.isSymbolicLink()) fs.unlinkSync(at(skillsFolder));
   for (const [link, to] of links) {
     if (lstat(at(link))) continue;
     fs.mkdirSync(path.dirname(at(link)), { recursive: true });
@@ -286,7 +294,7 @@ function apply(root: string, names: string[], old: Installed, force = false): vo
   if (names.length) {
     const hashes = Object.fromEntries([...files].map(([name, { content }]) => [name, digest(content)]));
     fs.writeFileSync(at(RECORD), toJson({ files: hashes, links: Object.fromEntries(links) }));
-  } else {
+  } else if (lstat(at(RECORD))) {
     remove(root, RECORD);
   }
 }
@@ -306,9 +314,11 @@ async function main(): Promise<void> {
   root = fs.realpathSync(root.replace(/\n$/, ""));
   if (root === fs.realpathSync(SOURCE)) stop("this is the skills repo itself; run it in another repo.");
 
-  const record = path.join(root, RECORD);
-  const installed = fs.existsSync(record);
-  const old: Installed = installed ? JSON.parse(fs.readFileSync(record, "utf8")) : { files: {}, links: {} };
+  const record = [RECORD, OLD_RECORD].find((name) => fs.existsSync(path.join(root, name)));
+  const installed = record !== undefined;
+  const saved = installed ? fs.readFileSync(path.join(root, record)) : undefined;
+  const old: Installed = saved ? JSON.parse(saved.toString()) : { files: {}, links: {} };
+  if (saved && record === OLD_RECORD) old.files[OLD_RECORD] = digest(saved); // so it's deleted like our other files
   if (options.remove) {
     if (!installed) stop("there is nothing to remove here.");
     apply(root, [], old, options.force);
@@ -324,7 +334,7 @@ async function main(): Promise<void> {
     picked = options.skills === "all" ? everything : options.skills.split(",").map((name) => name.trim()).filter(Boolean);
     if (!picked.length) stop("--skills needs at least one name.");
   } else if (process.stdin.isTTY && process.stdout.isTTY) {
-    const before = installed ? everything.filter((name) => `.agents/skills/${name}/SKILL.md` in old.files) : [];
+    const before = installed ? everything.filter((name) => `.agents/skills/${name}/SKILL.md` in old.files) : DEFAULTS;
     picked = await pick(`Skills for ${root}`, skills, before, (names) => withRequired(skills, names));
     if (!picked) stop("cancelled.");
   } else {
@@ -335,12 +345,12 @@ async function main(): Promise<void> {
   const names = [...all.keys()].sort();
   apply(root, names, old, options.force);
 
-  console.log(`${installed ? "Updated" : "Installed"} ${names.length} skill${names.length === 1 ? "" : "s"} in ${root}`);
+  console.log(`${installed ? "Updated" : "Built"} the nstack plugin in ${root} with ${names.length} skill${names.length === 1 ? "" : "s"}`);
   for (const name of names) console.log(`  ${name}${all.get(name) ? ` (needed by ${all.get(name)})` : ""}`);
   if (names.includes(DOCS_SKILL) && !fs.existsSync(path.join(root, ".agents/docs/architecture.md"))) {
     console.log("Next: ask your agent to use the agent-docs skill to write .agents/docs/architecture.md");
   }
-  console.log("Claude Code: accept the trust prompt when it starts");
+  console.log("Claude Code: start it in the repo's top folder and accept the trust prompt; /plugin then shows nstack");
   console.log(names.includes(HOOK_SKILL)
     ? "Codex: trust the project, then open /hooks once and trust the context-save hook, or it won't run"
     : "The context-save hook is off, because it needs the context-save skill");
@@ -348,6 +358,6 @@ async function main(): Promise<void> {
 
 main().catch((error: NodeJS.ErrnoException) => {
   if (!(error instanceof Stop) && !error.code?.startsWith("ERR_PARSE_ARGS")) throw error;
-  console.error(`init-skills: ${error.message}`);
+  console.error(`nstack-init: ${error.message}`);
   process.exitCode = 1;
 });

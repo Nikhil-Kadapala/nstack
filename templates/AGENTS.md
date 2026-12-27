@@ -4,7 +4,7 @@
 {{agent-docs}}
 {{agent-docs}}If your change makes one of those docs wrong, update it in the same change with the `agent-docs` skill.
 {{agent-docs}}
-Skills are in `.agents/skills/`. Use the one that fits:
+Skills are in `.agents/skills/`, and may be listed as `nstack:<name>`. Use the one that fits:
 
 {{agent-docs}}- `agent-docs`: write or update the docs above
 {{okf}}- `okf`: write or check Open Knowledge Format files anywhere else in the repo

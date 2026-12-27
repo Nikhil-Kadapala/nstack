@@ -30,7 +30,7 @@ class InitSkillsTest(unittest.TestCase):
     def init(self, *arguments, cwd=None, ok=True):
         if "--remove" not in arguments and "--skills" not in arguments:
             arguments += ("--skills", "all")
-        done = subprocess.run(["node", str(REPO / "bin/init-skills.ts"), *arguments],
+        done = subprocess.run(["node", str(REPO / "bin/nstack-init.ts"), *arguments],
                               cwd=cwd or self.root, capture_output=True, text=True)
         self.assertEqual(done.returncode == 0, ok, done.stderr)
         self.assertNotIn("    at ", done.stderr)  # a stack trace
@@ -47,13 +47,11 @@ class InitSkillsTest(unittest.TestCase):
         self.init(cwd=self.root / "src")
         for skill in (REPO / "skills").glob("*/SKILL.md"):
             self.assertTrue((self.root / ".agents" / skill.relative_to(REPO)).is_file())
-            for agent in ("claude", "codex"):
-                self.assertTrue((self.root / f".{agent}" / skill.relative_to(REPO)).is_file())
-        for agent in ("claude", "codex"):
-            self.assertEqual(os.readlink(self.root / f".{agent}/skills"), "../.agents/skills")
-            manifest = json.loads((self.root / f".{agent}-plugin/plugin.json").read_text())
-            self.assertEqual(manifest["name"], "nstack")
-            self.assertTrue((self.root / manifest["skills"]).is_dir())
+            for folder in (".claude/skills/nstack", ".codex"):
+                self.assertTrue((self.root / folder / skill.relative_to(REPO)).is_file())
+        manifest = json.loads((self.root / ".claude/skills/nstack/.claude-plugin/plugin.json").read_text())
+        self.assertEqual(manifest["name"], "nstack")
+        self.assertFalse((self.root / ".claude/settings.json").exists())  # the plugin has the hook
         self.assertTrue(os.access(self.root / ".agents/skills/context-save/scripts/context-store.sh", os.R_OK))
 
     def test_rerun_changes_nothing_and_remove_restores(self):
@@ -84,7 +82,7 @@ class InitSkillsTest(unittest.TestCase):
 
     def test_refresh_drops_files_gone_from_the_source(self):
         self.init()
-        record = self.root / ".agents/.init-skills.json"
+        record = self.root / ".agents/.nstack-init.json"
         gone = self.write(".agents/skills/gone/SKILL.md", "old")
         state = json.loads(record.read_text())
         state["files"][".agents/skills/gone/SKILL.md"] = hashlib.sha256(b"old").hexdigest()
@@ -99,9 +97,9 @@ class InitSkillsTest(unittest.TestCase):
         before = files(self.root)
         self.init()
         self.init()
-        self.assertTrue((self.root / ".claude/skills/grilling/SKILL.md").is_file())
+        self.assertTrue((self.root / ".claude/skills/nstack/skills/grilling/SKILL.md").is_file())
         settings = json.loads((self.root / ".claude/settings.json").read_text())
-        self.assertEqual((settings["model"], len(settings["hooks"]["Stop"])), ("x", 2))
+        self.assertEqual((settings["model"], len(settings["hooks"]["Stop"])), ("x", 1))
         self.init("--remove")
         (self.root / ".agents/docs/index.md").unlink()
         self.assertEqual(files(self.root), before)
@@ -194,7 +192,11 @@ class InitSkillsTest(unittest.TestCase):
         (self.root / ".claude/skills").symlink_to("../elsewhere")
         refuses(".claude/skills", "--force")
         (self.root / ".claude/skills").unlink()
-        self.write(".claude-plugin/plugin.json", "their plugin")
+        self.write(".agents/skills/mine/SKILL.md", "mine")
+        (self.root / ".claude/skills").symlink_to("../.agents/skills")
+        refuses("--force")
+        (self.root / ".claude/skills").unlink()
+        self.write(".agents/.claude-plugin/plugin.json", "their plugin")
         refuses(".claude-plugin/plugin.json")
         refuses("nothing to remove", "--remove")
         self.init(cwd=REPO, ok=False)
@@ -203,12 +205,12 @@ class InitSkillsTest(unittest.TestCase):
     def test_hook_commands(self):
         self.init()
         script = self.root / ".agents/hooks/context_usage_hook.py"
-        for agent, name in (("claude", ".claude/settings.json"), ("codex", ".codex/hooks.json")):
+        for agent, name in (("claude", ".agents/hooks/hooks.json"), ("codex", ".codex/hooks.json")):
             command = json.loads((self.root / name).read_text())["hooks"]["Stop"][0]["hooks"][0]["command"]
 
             def run():
                 done = subprocess.run(["sh", "-c", command], cwd=self.root, capture_output=True, text=True, input="{}",
-                                      env={**os.environ, "CLAUDE_PROJECT_DIR": str(self.root), "CONTEXT_SAVE_DEBUG": "1"})
+                                      env={**os.environ, "CLAUDE_PLUGIN_ROOT": str(self.root / ".claude/skills/nstack"), "CONTEXT_SAVE_DEBUG": "1"})
                 self.assertEqual((done.returncode, done.stdout), (0, ""))
                 return done.stderr
             self.assertIn("ignoring event", run())
@@ -216,13 +218,49 @@ class InitSkillsTest(unittest.TestCase):
             self.assertEqual(run(), "")  # a missing script must not block the agent
             script.with_suffix(".off").rename(script)
 
+    def downgrade(self):
+        """Turn an install into what the version before the rename made."""
+        record = json.loads(self.text(".agents/.nstack-init.json"))
+        (self.root / ".agents/.nstack-init.json").unlink()
+        (self.root / ".claude/skills/nstack").unlink()
+        (self.root / ".claude/skills").rmdir()
+        (self.root / ".claude/skills").symlink_to("../.agents/skills")
+        record["links"] = {f".{agent}/skills": "../.agents/skills" for agent in ("claude", "codex")}
+        for agent in ("claude", "codex"):
+            self.write(f".{agent}-plugin/plugin.json", "old")
+            record["files"][f".{agent}-plugin/plugin.json"] = hashlib.sha256(b"old").hexdigest()
+        self.write(".agents/.init-skills.json", json.dumps(record))
+        self.write(".claude/settings.json", json.dumps({"model": "x", "hooks": {"Stop": [
+            {"hooks": [{"type": "command", "command": "python3 .agents/hooks/context_usage_hook.py claude"}]}]}}))
+
+    def test_replaces_an_install_from_before_the_rename(self):
+        self.write(".claude/settings.json", json.dumps({"model": "x"}, indent=2) + "\n")
+        before = files(self.root)
+        self.init()
+        new = files(self.root)
+        self.downgrade()
+        self.init()
+        self.assertEqual(files(self.root), new)
+        self.downgrade()
+        self.init("--remove")
+        self.assertEqual({k: v for k, v in files(self.root).items() if not k.startswith(".agents/docs/")}, before)
+
+    def test_force_replaces_a_skills_link(self):
+        self.write(".agents/skills/mine/SKILL.md", "mine")
+        (self.root / ".claude").mkdir()
+        (self.root / ".claude/skills").symlink_to("../.agents/skills")
+        self.init("--force")
+        self.assertEqual(os.readlink(self.root / ".claude/skills/nstack"), "../../.agents")
+        self.assertEqual(self.text(".claude/skills/nstack/skills/mine/SKILL.md"), "mine")
+        self.assertFalse((self.root / ".agents/skills/nstack").exists())
+
     def skills(self):
         return sorted(p.name for p in (self.root / ".agents/skills").iterdir())
 
     def test_chosen_skills_bring_what_they_need(self):
         self.assertIn("grilling (needed by grill-with-docs)", self.init("--skills", "grill-with-docs"))
         self.assertEqual(self.skills(), ["agent-docs", "domain-modeling", "grill-with-docs", "grilling"])
-        self.assertFalse((self.root / ".claude/settings.json").exists())  # no context-save, no hook
+        self.assertFalse((self.root / ".codex/hooks.json").exists())  # no context-save, no hook
         self.assertFalse((self.root / ".agents/hooks").exists())
         self.init("--skills", "context-restore")
         self.assertEqual(self.skills(), ["context-restore", "context-save"])
@@ -245,7 +283,7 @@ class InitSkillsTest(unittest.TestCase):
     def choose(self, *keys):
         """Run the checklist in a real terminal, pressing each key after the screen settles."""
         master, slave = pty.openpty()
-        process = subprocess.Popen(["node", str(REPO / "bin/init-skills.ts")], cwd=self.root,
+        process = subprocess.Popen(["node", str(REPO / "bin/nstack-init.ts")], cwd=self.root,
                                    stdin=slave, stdout=slave, stderr=slave, close_fds=True)
         output = b""
 
@@ -277,7 +315,10 @@ class InitSkillsTest(unittest.TestCase):
     def test_checklist(self):
         names = sorted(p.parent.name for p in (REPO / "skills").glob("*/SKILL.md"))
         down = "\x1b[B"
-        code, screen = self.choose("\r", *[down] * names.index("grill-with-docs"), " ", "\r")
+        self.assertEqual(self.choose("\r")[0], 0)
+        self.assertEqual(self.skills(), ["context-restore", "context-save", "plan-eng-review"])  # ticked at first
+        self.init("--remove")
+        code, screen = self.choose("a", "a", "\r", *[down] * names.index("grill-with-docs"), " ", "\r")
         self.assertEqual(code, 0, screen)
         self.assertIn("Select at least one", screen)
         self.assertIn("needed by grill-with-docs", screen)

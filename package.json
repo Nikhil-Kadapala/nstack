@@ -1,11 +1,11 @@
 {
-  "name": "init-skills",
+  "name": "nstack-init",
   "version": "0.1.0",
   "private": true,
   "description": "Pick skills and set them up as a plugin in the current git repo",
   "type": "module",
   "bin": {
-    "init-skills": "bin/init-skills.ts"
+    "nstack-init": "bin/nstack-init.ts"
   },
   "files": [
     "bin",

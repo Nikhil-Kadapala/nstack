@@ -1,39 +1,42 @@
 # nstack
 
-Personal skills and hooks for coding agents, packaged as one plugin named `nstack`.
+My skills and hooks for coding agents. `nstack-init` builds a plugin from the ones a repo needs.
 
 ## Use it in a repo
 
 Add this to `~/.zshrc`, with the path to your copy of this repo:
 
 ```bash
-alias init-skills='npx --yes "$HOME/gitrepos/nstack"'
+alias nstack-init='npx --yes "$HOME/gitrepos/nstack"'
 ```
 
 Then, in any git repo:
 
 ```bash
-init-skills                  # choose skills from a list; run again to change or refresh
-init-skills --skills a,b     # skip the list; "all" takes every skill
-init-skills --force          # also replace files that were edited there, or were there before
-init-skills --remove         # take it all out again
+nstack-init                  # choose skills from a list; run again to change or refresh
+nstack-init --skills a,b     # skip the list and take exactly these; "all" takes every skill
+nstack-init --force          # also replace files that were edited there, or were there before
+nstack-init --remove         # take it all out again
 ```
+
+The list starts with `context-save`, `context-restore` and `plan-eng-review` ticked. After that it starts with what the repo has.
 
 It needs Node 22.18 or later, which runs the TypeScript directly, so there is no build step.
 The context-save hook comes with the `context-save` skill, and needs `python3`.
 
 | It creates | What for |
 |---|---|
-| `.agents/skills`, `.agents/hooks` | The only copy of the files. Cursor and OpenCode read `.agents/skills` directly |
-| `.claude/skills`, `.codex/skills` | Links to `.agents/skills`. If the folder already exists, each skill is linked inside it |
-| `.claude-plugin/`, `.codex-plugin/` | Plugin manifests. Codex uses its one to name skills `nstack:<skill>`; Claude Code only reads its one with `claude --plugin-dir .` |
-| `.claude/settings.json`, `.codex/hooks.json` | The context-save hook, merged with what's there |
+| `.agents/` | The plugin: `.claude-plugin/plugin.json`, `skills/` and `hooks/`. Cursor and OpenCode read `.agents/skills` directly |
+| `.claude/skills/nstack` | A link to `.agents`. Claude Code loads a plugin it finds here, so no marketplace is needed |
+| `.codex/skills`, `.codex/hooks.json` | A link to `.agents/skills`, and the context-save hook for Codex, merged with what's there |
 | `AGENTS.md`, `CLAUDE.md` | A marked section that points agents to the docs and the chosen skills. The rest of the file is yours |
-| `.agents/docs/index.md` | The start of the repo's own docs, with the `agent-docs` skill. `init-skills` never changes or removes docs after that |
+| `.agents/docs/index.md` | The start of the repo's own docs, with the `agent-docs` skill. `nstack-init` never changes or removes docs after that |
 
-- **Claude Code:** accept the trust prompt. Skills are named `/<skill>`.
-- **Codex:** trust the project, then trust the hook once in `/hooks`.
+- **Claude Code:** start it in the repo's top folder and accept the trust prompt. In a subfolder the plugin doesn't load. `/plugin` shows `nstack`, and skills are named `/nstack:<skill>`.
+- **Codex:** trust the project, then trust the hook once in `/hooks`. Skills are named `nstack:<skill>`. Codex reads them from the repo, so `nstack` isn't in its plugin list.
 - **Cursor, OpenCode:** skills only. The hook has no adapter for them yet.
+
+Any other skills you keep in `.agents/skills` become part of the plugin too.
 
 Commit the installed files if you want them in other worktrees and clones.
 
@@ -78,9 +81,9 @@ npm run okf:update    # copy the new files, then review them with git diff
 | Path | What it holds |
 |---|---|
 | `skills/<name>/` | One folder per skill. New ones appear in the list automatically. If a skill calls others, name them in its `SKILL.md` under `metadata.requires` and they are added with it |
-| `hooks/` | Hook scripts. `hooks.json` is for loading this repo itself as a Claude Code plugin |
-| `plugin.json`, `.claude-plugin/plugin.json` | This repo's own manifests. Keep them matching; `init-skills` builds the installed ones from `plugin.json` |
+| `hooks/` | The hook script, and the `hooks.json` that Claude Code reads from the plugin |
+| `plugin.json`, `.claude-plugin/plugin.json` | This repo's own manifests. Keep them matching; `nstack-init` installs a copy of the second one |
 | `templates/` | The `AGENTS.md` section and the starter docs index. A line that starts with `{{skill}}` is used only when that skill is chosen, so add one for each new skill |
-| `bin/init-skills.ts`, `bin/pick.ts` | The installer and its checklist |
+| `bin/nstack-init.ts`, `bin/pick.ts` | The installer and its checklist |
 | `scripts/` | Tools for working on this repo. They aren't installed anywhere |
 | `tests/` | `npm install` once, then `npm test` (type check and tests) |
