@@ -11,7 +11,14 @@ To try a change before release, run `node <this worktree>/bin/nstack.ts init` in
 
 A new skill also needs a `{{skill}}` line in `templates/AGENTS.md`, and any skills it calls listed under `metadata.requires`. If it came from elsewhere, include its license and a row under Credits in `README.md`.
 
-Run `npm test` before committing.
+## Shipping a change
+
+**Never push to `main`.** `nstack update` installs whatever is there in every repo that uses nstack.
+
+1. Branch from `origin/main` in a worktree.
+2. Run `npm test`, commit, and push the branch.
+3. Open a pull request into `main`. GitHub runs the tests on it.
+4. Leave the merge to the user, unless they ask you to do it.
 
 <!-- nstack:start (nstack replaces this section; write your own notes outside it) -->
 ## Agent docs and skills
