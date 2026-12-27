@@ -18,6 +18,10 @@ export interface Installed {
   files: Record<string, string>;
   links: Record<string, string>;
 }
+interface Config {
+  skills?: string[];
+  [key: string]: unknown;
+}
 interface HookGroup {
   hooks?: { type: string; command?: string; timeout?: number }[];
   [key: string]: unknown;
@@ -29,6 +33,7 @@ export const SOURCE = path.resolve(path.dirname(fileURLToPath(import.meta.url)),
 const JUNK = new Set([".DS_Store", "__pycache__"]);
 const PLUGIN_LINK = ".claude/skills/nstack"; // Claude Code loads a folder here that has a plugin manifest
 const RECORD = ".agents/.nstack.json"; // what we installed, so a refresh can spot your edits
+export const CONFIG = "nstack.json"; // the skills this repo wants, for the user to commit
 const OLD_RECORDS = [".agents/.nstack-init.json", ".agents/.init-skills.json"]; // from when the command had other names
 export const HOOK_SKILL = "context-save";
 const HOOK_SCRIPT = "context_usage_hook.py";
@@ -192,8 +197,39 @@ function remove(root: string, name: string): void {
   }
 }
 
-/** Make the repo hold exactly these skills. With none, everything we added is taken out. */
-export function apply(root: string, names: string[], old: Installed, force = false): void {
+/** The repo's config file, or {} if it has none. */
+function readConfig(root: string): Config {
+  const file = path.join(root, CONFIG);
+  const found = lstat(file);
+  if (!found) return {};
+  if (!found.isFile()) stop(`${CONFIG} isn't a regular file, which isn't supported.`);
+  let config: unknown;
+  try {
+    config = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (error) {
+    stop(`can't read ${CONFIG} (${(error as Error).message}).`);
+  }
+  const { skills = [] } = (config ?? {}) as { skills?: unknown };
+  if (typeof config !== "object" || !config || Array.isArray(config) || !Array.isArray(skills) || !skills.every((name) => typeof name === "string")) {
+    stop(`${CONFIG} should look like {"skills": ["okf"]}.`);
+  }
+  return config as Config;
+}
+
+/** The new contents of the config file: null to delete it, undefined if it's already right. */
+function newConfig(root: string, names: string[]): string | null | undefined {
+  const { skills, ...rest } = readConfig(root);
+  const wanted = [...new Set(names)].sort();
+  if (!wanted.length) return skills === undefined ? undefined : Object.keys(rest).length ? toJson(rest) : null;
+  if (skills && [...new Set(skills)].sort().join("\n") === wanted.join("\n")) return undefined;
+  return toJson({ ...rest, skills: wanted });
+}
+
+/**
+ * Make the repo hold exactly these skills. With none, everything we added is taken out.
+ * `unknown` are skills the config lists that this version of nstack doesn't have. They stay listed.
+ */
+export function apply(root: string, names: string[], old: Installed, force = false, unknown: string[] = []): void {
   const at = (name: string): string => path.join(root, name);
   const files = names.length ? newFiles(names) : new Map<string, NewFile>();
   const links = names.length ? wantedLinks(root, names) : new Map<string, string>();
@@ -242,6 +278,7 @@ export function apply(root: string, names: string[], old: Installed, force = fal
   });
 
   const texts = newInstructions(root, names);
+  const config = newConfig(root, [...names, ...unknown]);
 
   for (const [name, { content, mode }] of files) {
     fs.mkdirSync(path.dirname(at(name)), { recursive: true });
@@ -269,6 +306,8 @@ export function apply(root: string, names: string[], old: Installed, force = fal
     if (text === null) fs.unlinkSync(at(name));
     else fs.writeFileSync(at(name), text);
   }
+  if (config === null) fs.unlinkSync(at(CONFIG));
+  else if (config !== undefined) fs.writeFileSync(at(CONFIG), config);
   for (const name of docs) {
     if (lstat(at(name))) continue;
     fs.mkdirSync(path.dirname(at(name)), { recursive: true });
@@ -287,6 +326,9 @@ export interface Repo {
   old: Installed;
   /** Skills installed now, or null if nstack hasn't been set up here. */
   names: string[] | null;
+  /** Skills the config lists, or else the installed ones. Null if there are neither. */
+  wanted: string[] | null;
+  hasConfig: boolean;
 }
 
 /** The git repo around the current folder, or null if there isn't one. */
@@ -298,22 +340,25 @@ export function openRepo(): Repo | null {
     return null;
   }
   root = fs.realpathSync(root.replace(/\n$/, ""));
+  const { skills } = readConfig(root);
+  const config = { wanted: skills ? [...new Set(skills)].sort() : null, hasConfig: Boolean(skills) };
   const record = [RECORD, ...OLD_RECORDS].find((name) => fs.existsSync(path.join(root, name)));
-  if (!record) return { root, old: { files: {}, links: {} }, names: null };
+  if (!record) return { root, old: { files: {}, links: {} }, names: null, ...config };
   const saved = fs.readFileSync(path.join(root, record));
   const old = JSON.parse(saved.toString()) as Installed;
   if (record !== RECORD) old.files[record] = digest(saved); // so it's deleted like our other files
   const names = Object.keys(old.files).flatMap((name) => /^\.agents\/skills\/([^/]+)\/SKILL\.md$/.exec(name)?.[1] ?? []).sort();
-  return { root, old, names };
+  return { root, old, names, ...config, wanted: config.wanted ?? names };
 }
 
 /** What installing these skills again would change: skill names, and paths of other files. */
-export function outdated({ root, old }: Repo, names: string[]): string[] {
+export function outdated({ root, old }: Repo, names: string[], unknown: string[]): string[] {
   const files = newFiles(names);
   const changed = [...new Set([...files.keys(), ...Object.keys(old.files)])].filter((name) => {
     const file = files.get(name);
     return !file || digest(file.content) !== old.files[name];
   });
   changed.push(...newInstructions(root, names).keys());
+  if (newConfig(root, [...names, ...unknown]) !== undefined) changed.push(CONFIG);
   return [...new Set(changed.map((name) => /^\.agents\/skills\/([^/]+)\//.exec(name)?.[1] ?? name))].sort();
 }

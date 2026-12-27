@@ -37,8 +37,10 @@ Skills are discovered, not registered: `readSkills` in `src/install.ts` lists `s
 2. `openRepo()` in `src/install.ts` reads `.agents/.nstack.json` — the record of what a previous
    run installed, as path → sha256 and link → target. The installed skill names are recovered from
    the `.agents/skills/<name>/SKILL.md` keys. No record means nstack is not set up there yet.
+   It also reads `nstack.json`, the committed list of skills the repo wants, which wins over what
+   is installed.
 3. `choose()` takes the names from the command line, or `--all`, or shows `pick()` from
-   `src/ui.ts`. `init` starts ticked at `DEFAULTS`, or at what the repo already has.
+   `src/ui.ts`. `init` starts ticked at `DEFAULTS`, or at what the repo already wants, and `--yes` accepts that.
 4. `withRequired()` (or `withDependents()` for `remove`) closes the selection over
    `metadata.requires`, carrying a reason for each skill that was pulled in.
 5. `apply()` writes the repo (below).
@@ -65,8 +67,8 @@ before it writes anything, and every `stop()` says "Nothing was changed."
    `CLAUDE.md` normally gets `@AGENTS.md` instead of a second copy of the section.
 6. Only then: files are written, files from the old record that are no longer wanted are deleted
    along with the folders that leaves empty, links are made, settings and instruction files are
-   written, `.agents/docs/index.md` is seeded from `templates/docs-index.md` if absent, and the
-   new record is written to `.agents/.nstack.json`.
+   written, `.agents/docs/index.md` is seeded from `templates/docs-index.md` if absent, and `nstack.json` is
+   updated if the choice changed, and the new record is written to `.agents/.nstack.json`.
 
 With an empty `names`, the same code removes everything nstack added, including the record.
 `.agents/docs/` is never touched after it is seeded — the docs belong to the target repo.
@@ -80,7 +82,7 @@ With an empty `names`, the same code removes everything nstack added, including 
 2. After `git merge --ff-only`, the process still has the old code loaded, so it re-execs itself
    as the hidden `refresh` command.
 3. `refresh()` calls `outdated()` to list which installed skills and files differ from the running
-   version, asks, and calls `apply()` with the repo's current skills re-closed over `requires`.
+   version, asks, and calls `apply()` with the skills in `nstack.json` re-closed over `requires`.
 
 ### The context-save hook
 
@@ -103,6 +105,9 @@ decision on purpose, so the agent keeps going long enough to save.
   write, and keep reporting out of `src/install.ts`.
 - **The record is the consent model.** A file whose content matches neither the record nor what we
   are about to write is the user's, and is never replaced without `--force`.
+- **`nstack.json` is the choice, `.agents/.nstack.json` is the record.** The first is the user's to
+  edit and commit. A skill listed there that this version of nstack doesn't have stays listed, with
+  a warning, because it may come from a newer version.
 - **A new skill needs a `{{skill}}` line in `templates/AGENTS.md`**, or agents in the target repo
   are never told it exists. Skills it calls go in its own `metadata.requires`.
 - **`plugin.json` and `.claude-plugin/plugin.json` must stay in step.** Targets get a copy of the

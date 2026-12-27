@@ -302,6 +302,66 @@ class CliTest(unittest.TestCase):
         self.assertIn("okf/SKILL.md", self.nstack("remove", "grilling", ok=False))
         self.assertIn("grilling", self.skills())
 
+    def config(self):
+        return json.loads(self.text("nstack.json"))
+
+    def test_config_remembers_the_skills(self):
+        self.assertIn("Commit nstack.json", self.nstack("init", "--yes"))
+        defaults = ["context-restore", "context-save", "plan-eng-review"]
+        self.assertEqual(self.config(), {"skills": defaults})
+        self.assertNotIn("Commit nstack.json", self.nstack("add", "domain-modeling"))
+        self.nstack("remove", "plan-eng-review")
+        chosen = ["agent-docs", "context-restore", "context-save", "domain-modeling"]
+        self.assertEqual(self.config()["skills"], chosen)
+
+        # Another copy of the repo that has the config but none of the installed files.
+        agents = self.text("AGENTS.md")
+        copy = self.root.parent / "copy"
+        subprocess.run(["git", "init", "-q", str(copy)], check=True)
+        for name in ("nstack.json", "AGENTS.md", "CLAUDE.md"):
+            shutil.copy(self.root / name, copy / name)
+        self.assertIn("--yes", self.nstack("init", cwd=copy, ok=False))
+        self.assertIn("nstack init", self.nstack("add", "okf", cwd=copy, ok=False))
+        self.assertIn("nstack init", self.nstack("remove", "agent-docs", cwd=copy, ok=False))
+        self.nstack("init", "--yes", cwd=copy)
+        self.assertEqual({k: v for k, v in files(copy).items() if "docs/index" not in k},
+                         {k: v for k, v in files(self.root).items() if "docs/index" not in k})
+        self.assertEqual((copy / "AGENTS.md").read_text(), agents)
+
+    def test_config_from_someone_else(self):
+        """The config wins over what is installed, and nothing in it is lost."""
+        self.init("okf", "grilling")
+        config = json.dumps({"skills": ["okf", "codebase-design", "from-the-future"], "other": 1})
+        self.write("nstack.json", config)
+        self.nstack("refresh", "--yes")
+        self.assertEqual(self.skills(), ["codebase-design", "okf"])
+        self.assertEqual(self.text("nstack.json"), config)  # already right, so not rewritten
+        self.assertIn("doesn't have: from-the-future", self.nstack("add", "grilling"))
+        self.assertEqual(self.config(), {"other": 1, "skills": ["codebase-design", "from-the-future", "grilling", "okf"]})
+        self.assertNotIn("doesn't have", self.nstack("remove", "from-the-future"))
+        self.remove_all()
+        self.assertEqual(self.config(), {"other": 1})
+
+        for bad in ("{", "[]", "null", '{"skills": "okf"}', '{"skills": [1]}'):
+            self.write("nstack.json", bad)
+            before = files(self.root)
+            self.assertIn("nstack.json", self.init(ok=False))
+            self.assertEqual(files(self.root), before)
+        (self.root / "nstack.json").unlink()
+        outside = self.write("../outside.json", '{"skills": ["okf"]}')
+        (self.root / "nstack.json").symlink_to(outside)
+        self.init(ok=False)
+        self.assertEqual(outside.read_text(), '{"skills": ["okf"]}')
+
+    def test_install_from_before_the_config_gets_one(self):
+        self.init("okf")
+        (self.root / "nstack.json").unlink()
+        self.assertIn("nstack.json", self.nstack("refresh"))
+        self.assertFalse((self.root / "nstack.json").exists())
+        self.nstack("refresh", "--yes")
+        self.assertEqual(self.config(), {"skills": ["okf"]})
+        self.assertIn("up to date", self.nstack("refresh"))
+
     def test_update(self):
         cli, remote, other = (self.root.parent / name for name in ("cli", "remote.git", "other"))
 
@@ -327,7 +387,7 @@ class CliTest(unittest.TestCase):
             file.write("New advice\n")
         shutil.rmtree(other / "skills/grilling")
         script = other / "bin/nstack.ts"
-        script.write_text(script.read_text().replace("has older copies of", "NEW CODE has older copies of"))
+        script.write_text(script.read_text().replace("is out of date", "NEW CODE is out of date"))
         git(other, "commit", "-qam", "feat: better okf")
         git(other, "push", "-q")
         before = files(self.root)
@@ -341,6 +401,7 @@ class CliTest(unittest.TestCase):
         self.assertIn("- grilling", done)
         self.assertIn("New advice", self.text(".agents/skills/okf/SKILL.md"))
         self.assertEqual(self.skills(), ["okf"])
+        self.assertEqual(self.config(), {"skills": ["okf"]})
 
         # Local work in the clone is never overwritten.
         with (other / "skills/okf/SKILL.md").open("a") as file:

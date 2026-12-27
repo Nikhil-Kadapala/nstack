@@ -15,7 +15,7 @@ A new skill also needs a `{{skill}}` line in `templates/AGENTS.md`, and any skil
 
 **Never push to `main`.** `nstack update` installs whatever is there in every repo that uses nstack.
 
-1. Branch from `origin/main` in a worktree.
+1. Branch from `origin/main` in a worktree. In a new worktree, run `npm install` and `nstack init --yes` first.
 2. Run `npm test`, commit, and push the branch.
 3. Open a pull request into `main`. GitHub runs the tests on it.
 4. Leave the merge to the user, unless they ask you to do it.

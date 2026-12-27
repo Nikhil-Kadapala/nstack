@@ -26,7 +26,9 @@ nstack update    # get the latest nstack, then refresh this repo's skills
 
 `init` starts with `context-save`, `context-restore` and `plan-eng-review` ticked. After that it starts with what the repo has.
 
-To skip the list, name the skills (`nstack add okf grilling`) or pass `--all`. `--force` also replaces files that were edited there, or were there before. `--yes` answers every question.
+Your choices are saved in `nstack.json`. Commit it, and `nstack init --yes` installs the same skills in a new worktree or clone. You can also edit it by hand: `nstack update` then adds and removes skills to match.
+
+To skip the list, name the skills (`nstack add okf grilling`) or pass `--all`. `--force` also replaces files that were edited there, or were there before. `--yes` answers every question, and makes `init` take the skills that are already ticked.
 
 - Skills that others need are added with them. Removing one also removes the skills that need it.
 - Removing every skill takes nstack out of the repo. The docs in `.agents/docs/` stay.
@@ -37,6 +39,7 @@ The context-save hook comes with the `context-save` skill, and needs `python3`.
 
 | It creates | What for |
 |---|---|
+| `nstack.json` | The skills this repo uses |
 | `.agents/` | The plugin: `.claude-plugin/plugin.json`, `skills/` and `hooks/`. Cursor and OpenCode read `.agents/skills` directly |
 | `.claude/skills/nstack` | A link to `.agents`. Claude Code loads a plugin it finds here, so no marketplace is needed |
 | `.codex/skills`, `.codex/hooks.json` | A link to `.agents/skills`, and the context-save hook for Codex, merged with what's there |
@@ -49,7 +52,7 @@ The context-save hook comes with the `context-save` skill, and needs `python3`.
 
 Any other skills you keep in `.agents/skills` become part of the plugin too.
 
-Commit the installed files if you want them in other worktrees and clones.
+Always commit `nstack.json`. Commit the other installed files too if you want them in other worktrees and clones without running `nstack init --yes` there.
 
 `CLAUDE.md` normally just imports `AGENTS.md`. If both files already have their own content and `CLAUDE.md` doesn't import the other, each gets the section.
 
