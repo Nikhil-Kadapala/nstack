@@ -114,6 +114,9 @@ decision on purpose, so the agent keeps going long enough to save.
   second one.
 - **Files copied from the OKF repo stay unchanged.** `npm test` fails if one was edited, or if
   `skills/okf` and `skills/agent-docs` name different OKF versions.
+- **Never commit `.context/`.** This repo is public, and saves can hold private notes. It isn't
+  gitignored, because worktree cleanup can delete ignored files without asking. `npm test` fails
+  if a save is staged or committed.
 - Run `npm test` (type check plus the Python tests) before committing.
 
 ## Where to make common changes
