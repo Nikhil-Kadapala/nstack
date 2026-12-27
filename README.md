@@ -1,4 +1,4 @@
-# skills
+# nstack
 
 Personal skills and hooks for coding agents, packaged as one plugin named `nstack`.
 
@@ -7,7 +7,7 @@ Personal skills and hooks for coding agents, packaged as one plugin named `nstac
 Add this to `~/.zshrc`, with the path to your copy of this repo:
 
 ```bash
-alias init-skills='npx --yes "$HOME/gitrepos/skills"'
+alias init-skills='npx --yes "$HOME/gitrepos/nstack"'
 ```
 
 Then, in any git repo:
