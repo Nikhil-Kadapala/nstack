@@ -234,3 +234,6 @@ __marimo__/
 !/.agents/docs/
 /.claude/skills/nstack
 /.codex/
+
+# Work saved by context-save. This repo is public, and saves can hold private notes.
+/.context/
