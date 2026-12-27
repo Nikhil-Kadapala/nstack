@@ -233,7 +233,7 @@ rows() {
   ' "$@"
 }
 
-all_saves() { # every saved context of this repo, wherever it is
+all_saves() { # every saved context of this repo, wherever it is, home store first
   home_dirs | while IFS= read -r dir; do
     if [ -d "$dir" ]; then find "$dir" -mindepth 2 -maxdepth 2 -type f -name '*.md'; fi
   done
@@ -258,7 +258,8 @@ cmd_list() {
   here=$(current_branch)
   while IFS= read -r file; do files+=("$file"); done < <(all_saves)
   if [ "${#files[@]}" -eq 0 ]; then echo "NO_CHECKPOINTS"; return; fi
-  # Filename prefix is the canonical order; mtime drifts across copies.
+  # Filename prefix is the canonical order; mtime drifts across copies. The sort is stable, so of
+  # two copies the home one stays first and is the one listed: the other can go with its worktree.
   while IFS=$SEP read -r name file branch status task worktree schema; do
     [ -n "$file" ] || continue
     # A save can be in the home store and in several worktrees; list it once.
@@ -282,13 +283,17 @@ cmd_list() {
     if [ "$all" -eq 0 ]; then
       if [ "$branch" != "$here" ]; then continue; fi
       if [ "$here" = none ]; then
-        case "$worktree:$file" in "$root:"* | ":$root/"*) ;; *) continue ;; esac
+        # Older saves don't name their worktree, but the folder they are in does.
+        case "$worktree:$file" in
+          "$root:"* | ":$root/"* | ":$HOME_STORE/"*"/$(branch_folder none "$root")/"*) ;;
+          *) continue ;;
+        esac
       fi
     fi
     n=$((n + 1))
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$n" "$day" "$title" "${branch:-unknown}" "$status" "$file" "$task"
     if [ "$limit" -gt 0 ] && [ "$n" -ge "$limit" ]; then break; fi
-  done < <(rows "${files[@]}" | LC_ALL=C sort -r)
+  done < <(rows "${files[@]}" | LC_ALL=C sort -s -t "$SEP" -k 1,1r)
   if [ "$n" -eq 0 ]; then echo "NO_CHECKPOINTS"; fi
 }
 
