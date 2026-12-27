@@ -92,7 +92,10 @@ full the context is, and at 70% of the compaction point — and every further 25
 telling the agent to read the `context-save` skill and save. Any failure exits 0 with no output,
 so a broken hook never interrupts the agent. In Codex, the `Stop` prompt is sent as a `block`
 decision on purpose, so the agent keeps going long enough to save.
-`skills/context-save/scripts/context-store.sh` is the only thing that decides where saves live (`.context/checkpoints/`, per worktree and branch).
+`skills/context-save/scripts/context-store.sh` is the only thing that
+decides where saves live and that writes them: `~/.nstack/contexts/`, by repo and branch, or
+`.context/checkpoints/` in the worktree when the home folder isn't writable.
+[ADR 0002](adr/0002-saved-work-in-home-folder.md) says why.
 
 ## Rules that must hold
 

@@ -88,7 +88,10 @@ function nextSteps(repo: Repo, after: string[]): void {
   const isNew = (name: string): boolean => after.includes(name) && !repo.names?.includes(name);
   const steps: string[] = [];
   if (!repo.names) steps.push("Claude Code: start it in the repo's top folder and accept the trust prompt");
-  if (isNew(HOOK_SKILL)) steps.push("Codex: trust the project, then trust the context-save hook in /hooks");
+  if (isNew(HOOK_SKILL)) {
+    steps.push("Codex: trust the project, then trust the context-save hook in /hooks");
+    steps.push("Codex: let it write to ~/.nstack/contexts, so saved work outlives a worktree (see the README)");
+  }
   if (isNew(DOCS_SKILL) && !fs.existsSync(path.join(repo.root, ".agents/docs/architecture.md"))) {
     steps.push("Ask your agent to use the agent-docs skill to write .agents/docs/architecture.md");
   }
