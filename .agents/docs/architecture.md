@@ -117,6 +117,9 @@ decides where saves live and that writes them: `~/.nstack/contexts/`, by repo an
   second one.
 - **Files copied from the OKF repo stay unchanged.** `npm test` fails if one was edited, or if
   `skills/okf` and `skills/agent-docs` name different OKF versions.
+- **Never commit `.context/`.** This repo is public, and saves can hold private notes, so the folder
+  is gitignored here. Removing a worktree deletes ignored files without a warning, so copy any save
+  you still need first.
 - Run `npm test` (type check plus the Python tests) before committing.
 
 ## Where to make common changes
