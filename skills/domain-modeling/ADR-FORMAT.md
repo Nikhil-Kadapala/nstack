@@ -1,12 +1,18 @@
 # ADR Format
 
-ADRs live in `docs/adr/` and use sequential numbering: `0001-slug.md`, `0002-slug.md`, etc.
+ADRs live in `.agents/docs/adr/` and use sequential numbering: `0001-slug.md`, `0002-slug.md`, etc.
 
-Create the `docs/adr/` directory lazily: only when the first ADR is needed.
+Create the `adr/` directory lazily: only when the first ADR is needed.
 
 ## Template
 
 ```md
+---
+type: ADR
+title: {Short title of the decision}
+description: {The decision in one sentence}
+---
+
 # {Short title of the decision}
 
 {1-3 sentences: what's the context, what did we decide, and why.}
@@ -23,11 +29,20 @@ Only include these when they add genuine value. Most ADRs won't need them.
 
 ## When a decision changes
 
-The code says _what_ the app does, and stays the source of truth for it. An ADR adds _why_. When the code moves on from an ADR, write a new ADR for the new decision, list the old approach in its Considered Options ("we did this, and dropped it, because..."), and delete the old ADR. Git keeps it. Also delete any ADR that fails the bar below.
+The code says _what_ the app does, and stays the source of truth for it. An ADR adds _why_. When the code moves on from an ADR, write a new ADR for the new decision and list the old approach in its Considered Options ("we did this, and dropped it, because...").
+
+Keep the old ADR's file, number and text, and mark it in its header:
+
+```yaml
+status: deprecated
+superseded_by: 0007-new-approach.md
+```
+
+Leave out `superseded_by` when nothing replaced the decision. In the index, move the old ADR to **Replaced decisions**. A deprecated ADR is history: it no longer limits what you can propose.
 
 ## Numbering
 
-Scan `docs/adr/` for the highest existing number and increment by one.
+Scan `adr/`, including deprecated ADRs, for the highest existing number and increment by one.
 
 ## When to offer an ADR
 

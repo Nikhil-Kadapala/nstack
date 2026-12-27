@@ -107,6 +107,10 @@ If several could apply, ask which. If a design doc exists, read it. Use it as th
 
 If there is no design doc and the `grilling` skill is available, offer once to run it first: it settles the open decisions, which gives this review sharper input. If the user declines, proceed with the standard review and don't offer again.
 
+### Agent Docs Check
+
+If `.agents/docs/index.md` exists, read it, then the architecture doc and the ADRs this plan touches. Use the glossary's terms in the review. Raise it as an issue if the plan contradicts a current ADR (one that isn't `deprecated`), or if it would make a doc wrong without including the update.
+
 ### Step 0: Scope Challenge
 Before reviewing anything, answer these questions:
 1. **What existing code already partially or fully solves each sub-problem?** Can we capture outputs from existing flows rather than building parallel ones?

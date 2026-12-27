@@ -1,8 +1,14 @@
-# GLOSSARY.md Format
+# Glossary Format
 
 ## Structure
 
 ```md
+---
+type: Glossary
+title: {Context Name} glossary
+description: What {Context Name}'s words mean.
+---
+
 # {Context Name}
 
 {One or two sentence description of what this context is and why it exists.}
@@ -32,18 +38,24 @@ _Avoid_: Client, buyer, account
 
 ## Single vs multi-context repos
 
-**Single context (most repos):** One `GLOSSARY.md` at the repo root.
+**Single context (most repos):** One `.agents/docs/glossary.md`.
 
-**Multiple contexts:** A `GLOSSARY-MAP.md` at the repo root lists the contexts, where they live, and how they relate to each other:
+**Multiple contexts:** `.agents/docs/glossary-map.md` lists the contexts, where their code lives, and how they relate to each other:
 
 ```md
+---
+type: Glossary
+title: Glossary map
+description: The contexts in this repo, and how they relate.
+---
+
 # Glossary Map
 
 ## Contexts
 
-- [Ordering](./src/ordering/GLOSSARY.md): receives and tracks customer orders
-- [Billing](./src/billing/GLOSSARY.md): generates invoices and processes payments
-- [Fulfillment](./src/fulfillment/GLOSSARY.md): manages warehouse picking and shipping
+- [Ordering](ordering/glossary.md) in `src/ordering/`: receives and tracks customer orders
+- [Billing](billing/glossary.md) in `src/billing/`: generates invoices and processes payments
+- [Fulfillment](fulfillment/glossary.md) in `src/fulfillment/`: manages warehouse picking and shipping
 
 ## Relationships
 
@@ -54,8 +66,8 @@ _Avoid_: Client, buyer, account
 
 The skill infers which structure applies:
 
-- If `GLOSSARY-MAP.md` exists, read it to find contexts
-- If only a root `GLOSSARY.md` exists, single context
-- If neither exists, create a root `GLOSSARY.md` lazily when the first term is resolved
+- If `glossary-map.md` exists, read it to find contexts
+- If only `glossary.md` exists, single context
+- If neither exists, create `glossary.md` lazily when the first term is resolved
 
 When multiple contexts exist, infer which one the current topic relates to. If unclear, ask.

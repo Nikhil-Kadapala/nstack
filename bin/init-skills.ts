@@ -38,11 +38,15 @@ It creates:
     .claude/skills, .codex/skills                  links to .agents/skills
     .claude-plugin, .codex-plugin                  plugin manifests
     .claude/settings.json, .codex/hooks.json       the context-save hook, merged with what's there
+    AGENTS.md, CLAUDE.md                           a marked section that points agents to all this
+    .agents/docs/index.md                          the start of the repo's own docs
 
 If .claude/skills or .codex/skills is already a real folder, each skill is linked inside it.
 The hook comes with the context-save skill. A skill that calls others lists them in its
 SKILL.md under metadata.requires, and they are added too.
-Nothing is written until every check passes. Your other skills and hooks are kept.
+The docs come with the agent-docs skill. They belong to the repo: init-skills creates the
+index if there isn't one, and never changes or deletes it after that.
+Nothing is written until every check passes. Your other skills, hooks and instructions are kept.
 `;
 
 const SOURCE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -50,6 +54,12 @@ const JUNK = new Set([".DS_Store", "__pycache__"]);
 const RECORD = ".agents/.init-skills.json"; // what we installed, so a refresh can spot your edits
 const HOOK_SKILL = "context-save";
 const HOOK_SCRIPT = "context_usage_hook.py";
+const DOCS_SKILL = "agent-docs";
+const DOCS_INDEX = ".agents/docs/index.md";
+const INSTRUCTIONS = ["AGENTS.md", "CLAUDE.md"];
+const IMPORT = "@AGENTS.md"; // how CLAUDE.md includes AGENTS.md
+const START = "<!-- nstack:start (init-skills replaces this section; write your own notes outside it) -->";
+const SECTION = /<!-- nstack:start\b[^\n]*-->[\s\S]*?<!-- nstack:end -->/;
 const HOOK_EVENTS = ["Stop", "PostToolUse"];
 // Settings file and how to find the repo root, for each agent that runs our hooks.
 const HOOK_CONFIGS: Record<string, [file: string, root: string]> = {
@@ -135,6 +145,52 @@ function mergedHooks(file: string, add: Hooks): Settings | null {
   return Object.keys(merged).length ? merged : null;
 }
 
+const template = (name: string): string => fs.readFileSync(path.join(SOURCE, "templates", name), "utf8");
+
+/** The index for the instruction files. A line that starts with {{skill}} needs that skill. */
+function instructions(names: string[]): string {
+  return template("AGENTS.md").split("\n").flatMap((line) => {
+    const [, skill, text] = /^\{\{(.+?)\}\}(.*)$/.exec(line) ?? [];
+    return skill === undefined ? [line] : names.includes(skill) ? [text ?? ""] : [];
+  }).join("\n").trim();
+}
+
+/** The new contents of AGENTS.md and CLAUDE.md, or null for a file that would be left empty. */
+function newInstructions(root: string, names: string[]): Map<string, string | null> {
+  const found = INSTRUCTIONS.map((name) => {
+    const file = path.join(root, name);
+    // One file is often a link to the other. Writing the real one covers both.
+    if (lstat(file)?.isSymbolicLink()) {
+      if (INSTRUCTIONS.includes(path.relative(root, path.resolve(root, fs.readlinkSync(file))))) return null;
+      stop(`${name} is a symlink, which isn't supported.`);
+    }
+    if (lstat(file) && !lstat(file)?.isFile()) stop(`${name} is in the way of a file.`);
+    const text = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+    const section = SECTION.exec(text)?.[0] ?? "";
+    const own = text.replace(section, "");
+    if (own.includes("<!-- nstack:")) stop(`${name} has a damaged nstack section. Fix or delete its nstack:start and nstack:end lines.`);
+    return { name, text, section, own };
+  });
+  const agentsHasMore = Boolean(found[0]?.own.trim());
+  return new Map(found.flatMap((file): [string, string | null][] => {
+    if (!file) return [];
+    const { name, text, section, own } = file;
+    let body = names.length ? instructions(names) : "";
+    if (body && name === "CLAUDE.md" && found[0]) {
+      if (/(^|\s)@(\.\/)?AGENTS\.md\b/m.test(own)) body = "";
+      // Don't pull someone's AGENTS.md into a CLAUDE.md that left it out; repeat the index there instead.
+      else if (section.includes(IMPORT) || !own.trim() || !agentsHasMore) body = IMPORT;
+    }
+    const added = body && `${START}\n${body}\n<!-- nstack:end -->`;
+    let next: string;
+    if (section && added) next = text.replace(section, () => added);
+    else if (section) next = own.replace(/\n\n$/, "\n");
+    else if (added) next = own.trim() ? `${own}${own.endsWith("\n") ? "" : "\n"}\n${added}\n` : `${added}\n`;
+    else next = text;
+    return next === text ? [] : [[name, next.trim() ? next : null]];
+  }));
+}
+
 /** Link the whole skills folder, or each skill if the agent already has a real one. */
 function wantedLinks(root: string, names: string[]): Map<string, string> {
   return new Map(Object.keys(HOOK_CONFIGS).flatMap((agent): [string, string][] => {
@@ -159,13 +215,14 @@ function apply(root: string, names: string[], old: Installed, force = false): vo
   const files = names.length ? newFiles(names) : new Map<string, NewFile>();
   const links = names.length ? wantedLinks(root, names) : new Map<string, string>();
   const configs = Object.values(HOOK_CONFIGS).map(([name]) => name);
+  const docs = names.includes(DOCS_SKILL) ? [DOCS_INDEX] : [];
 
   // Writing through someone else's link could change files outside this repo.
   const folders = new Set<string>();
-  for (const name of [...files.keys(), ...Object.keys(old.files), RECORD, ...configs]) {
+  for (const name of [...files.keys(), ...Object.keys(old.files), RECORD, ...configs, ...docs]) {
     for (let folder = path.posix.dirname(name); folder !== "."; folder = path.posix.dirname(folder)) folders.add(folder);
   }
-  for (const name of [...folders, ...configs]) {
+  for (const name of [...folders, ...configs, ...docs]) {
     if (lstat(at(name))?.isSymbolicLink()) stop(`${name} is a symlink, which isn't supported.`);
   }
   for (const name of folders) {
@@ -194,6 +251,8 @@ function apply(root: string, names: string[], old: Installed, force = false): vo
     }
   });
 
+  const texts = newInstructions(root, names);
+
   for (const [name, { content, mode }] of files) {
     fs.mkdirSync(path.dirname(at(name)), { recursive: true });
     fs.writeFileSync(at(name), content);
@@ -214,6 +273,15 @@ function apply(root: string, names: string[], old: Installed, force = false): vo
       fs.mkdirSync(path.dirname(at(name)), { recursive: true });
       fs.writeFileSync(at(name), toJson(config));
     }
+  }
+  for (const [name, text] of texts) {
+    if (text === null) fs.unlinkSync(at(name));
+    else fs.writeFileSync(at(name), text);
+  }
+  for (const name of docs) {
+    if (lstat(at(name))) continue;
+    fs.mkdirSync(path.dirname(at(name)), { recursive: true });
+    fs.writeFileSync(at(name), template("docs-index.md").replace("{{title}}", () => JSON.stringify(`${path.basename(root)} agent docs`)));
   }
   if (names.length) {
     const hashes = Object.fromEntries([...files].map(([name, { content }]) => [name, digest(content)]));
@@ -244,7 +312,9 @@ async function main(): Promise<void> {
   if (options.remove) {
     if (!installed) stop("there is nothing to remove here.");
     apply(root, [], old, options.force);
-    return console.log(`Removed the skills from ${root}`);
+    console.log(`Removed the skills from ${root}`);
+    if (fs.existsSync(path.join(root, DOCS_INDEX))) console.log("Kept .agents/docs, because the docs belong to this repo");
+    return;
   }
 
   const skills = readSkills();
@@ -267,6 +337,9 @@ async function main(): Promise<void> {
 
   console.log(`${installed ? "Updated" : "Installed"} ${names.length} skill${names.length === 1 ? "" : "s"} in ${root}`);
   for (const name of names) console.log(`  ${name}${all.get(name) ? ` (needed by ${all.get(name)})` : ""}`);
+  if (names.includes(DOCS_SKILL) && !fs.existsSync(path.join(root, ".agents/docs/architecture.md"))) {
+    console.log("Next: ask your agent to use the agent-docs skill to write .agents/docs/architecture.md");
+  }
   console.log("Claude Code: accept the trust prompt when it starts");
   console.log(names.includes(HOOK_SKILL)
     ? "Codex: trust the project, then open /hooks once and trust the context-save hook, or it won't run"

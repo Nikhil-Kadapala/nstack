@@ -67,7 +67,7 @@ class InitSkillsTest(unittest.TestCase):
         self.init()
         self.assertEqual(files(self.root), installed)
         self.init("--remove")
-        self.assertEqual(files(self.root), before)
+        self.assertEqual(files(self.root).keys() - before.keys(), {".agents/docs/index.md"})  # docs are the repo's
         self.assertFalse((self.root / ".claude").exists())
 
     def test_edits_and_existing_files_need_force(self):
@@ -103,7 +103,83 @@ class InitSkillsTest(unittest.TestCase):
         settings = json.loads((self.root / ".claude/settings.json").read_text())
         self.assertEqual((settings["model"], len(settings["hooks"]["Stop"])), ("x", 2))
         self.init("--remove")
+        (self.root / ".agents/docs/index.md").unlink()
         self.assertEqual(files(self.root), before)
+
+    def text(self, name):
+        return (self.root / name).read_text()
+
+    def test_instructions_in_a_new_repo(self):
+        self.init("--skills", "context-restore")
+        self.assertIn("`context-save`", self.text("AGENTS.md"))
+        self.assertNotIn("grilling", self.text("AGENTS.md"))
+        self.assertNotIn(".agents/docs", self.text("AGENTS.md"))
+        self.assertFalse((self.root / ".agents/docs").exists())
+        self.assertIn("\n@AGENTS.md\n", self.text("CLAUDE.md"))
+        self.init()
+        for skill in (REPO / "skills").glob("*/SKILL.md"):
+            self.assertIn(f"- `{skill.parent.name}`: ", self.text("AGENTS.md"))
+        self.assertNotIn("{{", self.text("AGENTS.md") + self.text(".agents/docs/index.md"))
+        self.assertIn(".agents/docs/index.md", self.text("AGENTS.md"))
+        for name in ("AGENTS.md", "CLAUDE.md"):  # notes added later survive a refresh and a removal
+            self.write(name, self.text(name) + "\nMy notes\n")
+        before = files(self.root)
+        self.init()
+        self.assertEqual(files(self.root), before)
+        self.init("--remove")
+        self.assertEqual((self.text("AGENTS.md").strip(), self.text("CLAUDE.md").strip()), ("My notes", "My notes"))
+
+    def test_existing_instructions_are_kept(self):
+        cases = {
+            "both differ": ("Codex rules\n", "Claude rules", "`grilling`"),
+            "imports": ("Rules\n", "@AGENTS.md\n", None),
+            "only claude": (None, "Claude rules\n", "\n@AGENTS.md\n"),
+            "only agents": ("Rules\n\n", None, "\n@AGENTS.md\n"),
+        }
+        for case, (agents, claude, expected) in cases.items():
+            with self.subTest(case):
+                for name, text in (("AGENTS.md", agents), ("CLAUDE.md", claude)):
+                    (self.root / name).unlink(missing_ok=True)
+                    if text:
+                        self.write(name, text)
+                self.init()
+                once = files(self.root)
+                self.init()
+                self.assertEqual(files(self.root), once)
+                self.assertTrue(self.text("AGENTS.md").startswith(agents or "<!-- nstack:start"))
+                if expected:
+                    self.assertTrue(self.text("CLAUDE.md").startswith(claude or "<!-- nstack:start"))
+                    self.assertIn(expected, self.text("CLAUDE.md"))
+                else:
+                    self.assertEqual(self.text("CLAUDE.md"), claude)
+                self.init("--remove")
+                for name, text in (("AGENTS.md", agents), ("CLAUDE.md", claude)):
+                    path = self.root / name
+                    self.assertEqual(path.read_text().rstrip() if path.exists() else None, text and text.rstrip())
+
+    def test_linked_and_damaged_instructions(self):
+        self.write("CLAUDE.md", "Rules\n")
+        (self.root / "AGENTS.md").symlink_to("CLAUDE.md")
+        self.init()
+        self.assertTrue((self.root / "AGENTS.md").is_symlink())
+        self.assertIn("`grilling`", self.text("CLAUDE.md"))
+        self.assertNotIn("@AGENTS.md", self.text("CLAUDE.md"))
+        self.write("CLAUDE.md", self.text("CLAUDE.md").replace("<!-- nstack:end -->", ""))
+        before = files(self.root)
+        self.assertIn("damaged", self.init(ok=False))
+        self.assertEqual(files(self.root), before)
+        (self.root / "AGENTS.md").unlink()
+        (self.root / "AGENTS.md").symlink_to("../elsewhere.md")
+        self.assertIn("symlink", self.init("--force", ok=False))
+
+    def test_docs_are_never_replaced(self):
+        self.init()
+        for name in ("index.md", "architecture.md"):
+            self.write(f".agents/docs/{name}", "mine")
+        self.init("--force")
+        self.init("--skills", "grilling")
+        self.assertIn("Kept .agents/docs", self.init("--remove", "--force"))
+        self.assertEqual(self.text(".agents/docs/index.md") + self.text(".agents/docs/architecture.md"), "minemine")
 
     def test_refuses_without_changing_anything(self):
         def refuses(text, *arguments):
@@ -145,7 +221,7 @@ class InitSkillsTest(unittest.TestCase):
 
     def test_chosen_skills_bring_what_they_need(self):
         self.assertIn("grilling (needed by grill-with-docs)", self.init("--skills", "grill-with-docs"))
-        self.assertEqual(self.skills(), ["domain-modeling", "grill-with-docs", "grilling"])
+        self.assertEqual(self.skills(), ["agent-docs", "domain-modeling", "grill-with-docs", "grilling"])
         self.assertFalse((self.root / ".claude/settings.json").exists())  # no context-save, no hook
         self.assertFalse((self.root / ".agents/hooks").exists())
         self.init("--skills", "context-restore")
@@ -205,7 +281,7 @@ class InitSkillsTest(unittest.TestCase):
         self.assertEqual(code, 0, screen)
         self.assertIn("Select at least one", screen)
         self.assertIn("needed by grill-with-docs", screen)
-        self.assertEqual(self.skills(), ["domain-modeling", "grill-with-docs", "grilling"])
+        self.assertEqual(self.skills(), ["agent-docs", "domain-modeling", "grill-with-docs", "grilling"])
         before = files(self.root)
         for cancel in ("\x1b", "\x03"):
             code, screen = self.choose("a", cancel)
