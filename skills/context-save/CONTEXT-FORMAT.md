@@ -1,14 +1,12 @@
 # Saved context format
 
-One Markdown file per save, in `.context/checkpoints/` at the root of the worktree it was saved from, named `YYYYMMDD-HHMMSS-<title-slug>.md`.
+One Markdown file per save, in `~/.nstack/contexts/<owner>/<repo>/<branch>/`, named `YYYYMMDD-HHMMSS-<title-slug>.md`. If the home folder isn't writable, it goes in `.context/checkpoints/` at the root of the worktree instead.
+
+You write this:
 
 ```markdown
 ---
-schema: 1
-task: auth-refactor
 status: in-progress
-branch: feat/auth
-timestamp: 2026-04-18T14:30:00-0700
 files_modified:
   - path/from/repo/root.ts
 ---
@@ -32,10 +30,11 @@ files_modified:
 - {gotcha, blocker, open question, or approach that failed and why}
 ```
 
-- `task`: the same value on every save of one piece of work, so its newest save supersedes the older ones. When continuing a context restored or saved earlier in this session, copy that file's `task`, or its filename title if it has none. Otherwise use the script's `TASK`.
+- `task`: leave it out for new work, and the script makes an ID. When continuing a context restored or saved earlier in this session, add `task: <ID>`, copied exactly from the script's `TASK` or from the last column of the restored row. The newest save of a task supersedes the older ones, on any branch.
 - `status`: `in-progress`, or `completed` when Remaining Work is empty or the user says the task is done or dropped.
 - Remaining Work includes anything the user wants done later. Deferred work keeps the task `in-progress`; only work the user dropped is left out.
-- `branch`, `timestamp`: copied from the script's `BRANCH` and `TIMESTAMP`.
 - `files_modified`: every path in the `STATUS` output, or `[]`.
 - Keep all four `###` headings, in this order. Write `None.` under an empty one.
-- `schema`: bump when a field or heading is renamed or removed. Files without it predate this format and may carry extra fields.
+- The filename comes from the `## Working on:` title.
+
+The script adds `schema`, `task`, `branch`, `timestamp`, and `worktree` on a detached HEAD, replacing any you wrote except `task`. Bump `schema` in the script when a field or heading is renamed or removed. In schema 1, `task` was unique only within its branch, so `list` prints it as `<branch>:<task>`. Files without a schema predate this format and may carry extra fields.
