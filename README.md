@@ -65,15 +65,26 @@ Each repo keeps its docs for agents in `.agents/docs/`, in a small subset of the
 | `index.md`, `architecture.md`, other topics | `agent-docs`, which also defines the format |
 | `glossary.md`, `adr/` | `domain-modeling`. A replaced ADR is kept and marked `deprecated` |
 
-`improve-codebase-architecture` and `plan-eng-review` read them. Docs for people stay in the repo's `docs/`, and saved work stays in `.context/checkpoints/`.
+`improve-codebase-architecture` and `plan-eng-review` read them. Docs for people stay in the repo's `docs/`, and saved work goes to your home folder (below).
 
-Codex keeps `.agents/` read-only by default, so it asks for approval each time it updates a doc. To allow the docs folder and nothing else in there, add this to `~/.codex/config.toml`. It has no effect if you set `sandbox_mode` or pass `--sandbox` ([details](https://developers.openai.com/codex/permissions)):
+## Saved work
+
+`context-save` writes to `~/.nstack/contexts/<owner>/<repo>/<branch>/`, named after the `origin` remote. Every worktree of a repo shares it, so removing a worktree loses nothing, and `context-restore` in a new one finds open work from the others. nstack never deletes from it, including on `nstack remove`.
+
+If an agent isn't allowed to write there, the save goes to `.context/checkpoints/` in the worktree, with a warning. The next save that reaches the home folder copies those over, along with any made by older versions. Until then, removing the worktree can delete them. Add `.context/` to `.gitignore` in a public repo.
+
+## Codex permissions
+
+By default, Codex can't write to your home folder, and asks for approval each time it updates a doc in `.agents/`. To allow saved work and the docs folder, and nothing else, run `mkdir -p -m 700 ~/.nstack/contexts`, because Codex skips a folder that doesn't exist yet. Then add this to `~/.codex/config.toml`. It has no effect if you set `sandbox_mode` or pass `--sandbox` ([details](https://developers.openai.com/codex/permissions)):
 
 ```toml
 default_permissions = "nstack"   # at the top of the file, above any [section]
 
 [permissions.nstack]
 extends = ":workspace"
+
+[permissions.nstack.filesystem]
+"~/.nstack/contexts" = "write"
 
 [permissions.nstack.filesystem.":workspace_roots"]
 ".agents/docs" = "write"

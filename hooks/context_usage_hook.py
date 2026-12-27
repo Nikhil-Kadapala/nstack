@@ -181,7 +181,7 @@ def prompt(event_name, tokens, cwd):
     return (
         f"This conversation is at about {round(tokens / 1000)}K tokens and may be compacted soon. "
         f"Save the working context now: read {SKILL} and follow its Save steps for the project at "
-        f"{cwd}. If you already saved this task, keep its `task` value. {after}"
+        f"{cwd}. If you already saved or restored this task, reuse its `task` value. {after}"
     )
 
 

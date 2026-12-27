@@ -11,6 +11,7 @@ description: Architecture, terms and decisions for this repo.
 # Decisions
 
 * [Update from a git clone, not npm](adr/0001-update-from-git-clone.md) - nstack is installed by linking a git clone, and `nstack update` pulls into it, because we aren't publishing to npm for now.
+* [Keep saved work in the home folder](adr/0002-saved-work-in-home-folder.md) - Saves go to `~/.nstack/contexts/`, with the worktree as a fallback, so removing a worktree doesn't lose them.
 
 # Elsewhere in this repo
 
