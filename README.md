@@ -1,25 +1,36 @@
 # nstack
 
-My skills and hooks for coding agents. `nstack-init` builds a plugin from the ones a repo needs.
+My skills and hooks for coding agents. The `nstack` command builds a plugin from the ones a repo needs.
+
+## Install
+
+```bash
+git clone https://github.com/Nikhil-Kadapala/nstack.git ~/gitrepos/nstack
+npm install -g ~/gitrepos/nstack
+```
+
+This links the `nstack` command to the clone, so keep the clone. `nstack update` pulls into it, with no reinstall. With nvm, install once per Node version.
+
+Installing straight from GitHub (`npm install -g github:...`) doesn't work: Node won't run TypeScript from a copy inside `node_modules`.
 
 ## Use it in a repo
 
-Add this to `~/.zshrc`, with the path to your copy of this repo:
+Anywhere in a git repo:
 
 ```bash
-alias nstack-init='npx --yes "$HOME/gitrepos/nstack"'
+nstack init      # choose the skills this repo needs; run again to change them
+nstack add       # choose from the skills it doesn't have yet
+nstack remove    # choose from the skills it has
+nstack update    # get the latest nstack, then refresh this repo's skills
 ```
 
-Then, in any git repo:
+`init` starts with `context-save`, `context-restore` and `plan-eng-review` ticked. After that it starts with what the repo has.
 
-```bash
-nstack-init                  # choose skills from a list; run again to change or refresh
-nstack-init --skills a,b     # skip the list and take exactly these; "all" takes every skill
-nstack-init --force          # also replace files that were edited there, or were there before
-nstack-init --remove         # take it all out again
-```
+To skip the list, name the skills (`nstack add okf grilling`) or pass `--all`. `--force` also replaces files that were edited there, or were there before. `--yes` answers every question.
 
-The list starts with `context-save`, `context-restore` and `plan-eng-review` ticked. After that it starts with what the repo has.
+- Skills that others need are added with them. Removing one also removes the skills that need it.
+- Removing every skill takes nstack out of the repo. The docs in `.agents/docs/` stay.
+- `update` pulls new commits into your copy of this repo, after showing them. It stops if your copy has commits of its own that GitHub doesn't, and new ones to get. Run it in each repo that uses nstack to refresh its skills.
 
 It needs Node 22.18 or later, which runs the TypeScript directly, so there is no build step.
 The context-save hook comes with the `context-save` skill, and needs `python3`.
@@ -30,7 +41,7 @@ The context-save hook comes with the `context-save` skill, and needs `python3`.
 | `.claude/skills/nstack` | A link to `.agents`. Claude Code loads a plugin it finds here, so no marketplace is needed |
 | `.codex/skills`, `.codex/hooks.json` | A link to `.agents/skills`, and the context-save hook for Codex, merged with what's there |
 | `AGENTS.md`, `CLAUDE.md` | A marked section that points agents to the docs and the chosen skills. The rest of the file is yours |
-| `.agents/docs/index.md` | The start of the repo's own docs, with the `agent-docs` skill. `nstack-init` never changes or removes docs after that |
+| `.agents/docs/index.md` | The start of the repo's own docs, with the `agent-docs` skill. `nstack` never changes or removes docs after that |
 
 - **Claude Code:** start it in the repo's top folder and accept the trust prompt. In a subfolder the plugin doesn't load. `/plugin` shows `nstack`, and skills are named `/nstack:<skill>`.
 - **Codex:** trust the project, then trust the hook once in `/hooks`. Skills are named `nstack:<skill>`. Codex reads them from the repo, so `nstack` isn't in its plugin list.
@@ -82,8 +93,9 @@ npm run okf:update    # copy the new files, then review them with git diff
 |---|---|
 | `skills/<name>/` | One folder per skill. New ones appear in the list automatically. If a skill calls others, name them in its `SKILL.md` under `metadata.requires` and they are added with it |
 | `hooks/` | The hook script, and the `hooks.json` that Claude Code reads from the plugin |
-| `plugin.json`, `.claude-plugin/plugin.json` | This repo's own manifests. Keep them matching; `nstack-init` installs a copy of the second one |
+| `plugin.json`, `.claude-plugin/plugin.json` | This repo's own manifests. Keep them matching; `nstack` installs a copy of the second one |
 | `templates/` | The `AGENTS.md` section and the starter docs index. A line that starts with `{{skill}}` is used only when that skill is chosen, so add one for each new skill |
-| `bin/nstack-init.ts`, `bin/pick.ts` | The installer and its checklist |
+| `bin/nstack.ts` | The commands |
+| `src/install.ts`, `src/ui.ts` | Installing into a repo, and the banner, lists and questions. No packages are needed to run them |
 | `scripts/` | Tools for working on this repo. They aren't installed anywhere |
 | `tests/` | `npm install` once, then `npm test` (type check and tests) |

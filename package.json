@@ -1,16 +1,17 @@
 {
-  "name": "nstack-init",
-  "version": "0.1.0",
+  "name": "nstack",
+  "version": "0.2.0",
   "private": true,
-  "description": "Pick skills and set them up as a plugin in the current git repo",
+  "description": "Choose skills and keep them in a git repo as a plugin",
   "type": "module",
   "bin": {
-    "nstack-init": "bin/nstack-init.ts"
+    "nstack": "bin/nstack.ts"
   },
   "files": [
     "bin",
     "hooks",
     "skills",
+    "src",
     "templates",
     "plugin.json"
   ],

@@ -5,6 +5,7 @@ import os
 import pty
 import re
 import select
+import shutil
 import subprocess
 import tempfile
 import time
@@ -19,7 +20,7 @@ def files(root):
             for p in root.rglob("*") if ".git" not in p.relative_to(root).parts and (p.is_symlink() or p.is_file())}
 
 
-class InitSkillsTest(unittest.TestCase):
+class CliTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -27,14 +28,21 @@ class InitSkillsTest(unittest.TestCase):
         self.root.mkdir()
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
 
-    def init(self, *arguments, cwd=None, ok=True):
-        if "--remove" not in arguments and "--skills" not in arguments:
-            arguments += ("--skills", "all")
-        done = subprocess.run(["node", str(REPO / "bin/nstack-init.ts"), *arguments],
+    def nstack(self, *arguments, cwd=None, ok=True, cli=REPO):
+        done = subprocess.run(["node", str(cli / "bin/nstack.ts"), *arguments],
                               cwd=cwd or self.root, capture_output=True, text=True)
-        self.assertEqual(done.returncode == 0, ok, done.stderr)
+        self.assertEqual(done.returncode == 0, ok, done.stdout + done.stderr)
         self.assertNotIn("    at ", done.stderr)  # a stack trace
+        self.assertNotIn("\x1b", done.stdout + done.stderr)  # colors are only for a terminal
         return done.stdout + done.stderr
+
+    def init(self, *arguments, **options):
+        if not [name for name in arguments if name != "--force"]:
+            arguments += ("--all",)
+        return self.nstack("init", *arguments, **options)
+
+    def remove_all(self, *arguments, **options):
+        return self.nstack("remove", "--all", *arguments, **options)
 
     def write(self, relative, text):
         path = self.root / relative
@@ -64,7 +72,7 @@ class InitSkillsTest(unittest.TestCase):
         self.assertEqual(len(json.loads(installed[".codex/hooks.json"])["hooks"]["Stop"]), 2)
         self.init()
         self.assertEqual(files(self.root), installed)
-        self.init("--remove")
+        self.remove_all()
         self.assertEqual(files(self.root).keys() - before.keys(), {".agents/docs/index.md"})  # docs are the repo's
         self.assertFalse((self.root / ".claude").exists())
 
@@ -77,12 +85,12 @@ class InitSkillsTest(unittest.TestCase):
         self.assertNotEqual(existing.read_text(), "theirs")
         existing.write_text("edited")
         self.init(ok=False)
-        self.init("--remove", ok=False)
+        self.remove_all(ok=False)
         self.assertEqual(existing.read_text(), "edited")
 
     def test_refresh_drops_files_gone_from_the_source(self):
         self.init()
-        record = self.root / ".agents/.nstack-init.json"
+        record = self.root / ".agents/.nstack.json"
         gone = self.write(".agents/skills/gone/SKILL.md", "old")
         state = json.loads(record.read_text())
         state["files"][".agents/skills/gone/SKILL.md"] = hashlib.sha256(b"old").hexdigest()
@@ -100,7 +108,7 @@ class InitSkillsTest(unittest.TestCase):
         self.assertTrue((self.root / ".claude/skills/nstack/skills/grilling/SKILL.md").is_file())
         settings = json.loads((self.root / ".claude/settings.json").read_text())
         self.assertEqual((settings["model"], len(settings["hooks"]["Stop"])), ("x", 1))
-        self.init("--remove")
+        self.remove_all()
         (self.root / ".agents/docs/index.md").unlink()
         self.assertEqual(files(self.root), before)
 
@@ -108,7 +116,7 @@ class InitSkillsTest(unittest.TestCase):
         return (self.root / name).read_text()
 
     def test_instructions_in_a_new_repo(self):
-        self.init("--skills", "context-restore")
+        self.init("context-restore")
         self.assertIn("`context-save`", self.text("AGENTS.md"))
         self.assertNotIn("grilling", self.text("AGENTS.md"))
         self.assertNotIn(".agents/docs", self.text("AGENTS.md"))
@@ -124,7 +132,7 @@ class InitSkillsTest(unittest.TestCase):
         before = files(self.root)
         self.init()
         self.assertEqual(files(self.root), before)
-        self.init("--remove")
+        self.remove_all()
         self.assertEqual((self.text("AGENTS.md").strip(), self.text("CLAUDE.md").strip()), ("My notes", "My notes"))
 
     def test_existing_instructions_are_kept(self):
@@ -150,7 +158,7 @@ class InitSkillsTest(unittest.TestCase):
                     self.assertIn(expected, self.text("CLAUDE.md"))
                 else:
                     self.assertEqual(self.text("CLAUDE.md"), claude)
-                self.init("--remove")
+                self.remove_all()
                 for name, text in (("AGENTS.md", agents), ("CLAUDE.md", claude)):
                     path = self.root / name
                     self.assertEqual(path.read_text().rstrip() if path.exists() else None, text and text.rstrip())
@@ -175,8 +183,8 @@ class InitSkillsTest(unittest.TestCase):
         for name in ("index.md", "architecture.md"):
             self.write(f".agents/docs/{name}", "mine")
         self.init("--force")
-        self.init("--skills", "grilling")
-        self.assertIn("Kept .agents/docs", self.init("--remove", "--force"))
+        self.init("grilling")
+        self.assertIn("Kept .agents/docs", self.remove_all("--force"))
         self.assertEqual(self.text(".agents/docs/index.md") + self.text(".agents/docs/architecture.md"), "minemine")
 
     def test_refuses_without_changing_anything(self):
@@ -198,7 +206,10 @@ class InitSkillsTest(unittest.TestCase):
         (self.root / ".claude/skills").unlink()
         self.write(".agents/.claude-plugin/plugin.json", "their plugin")
         refuses(".claude-plugin/plugin.json")
-        refuses("nothing to remove", "--remove")
+        self.assertIn("no nstack skills to remove", self.remove_all(ok=False))
+        self.assertIn("nstack init", self.nstack("add", "okf", ok=False))
+        self.assertIn("no command called", self.nstack("instal", ok=False))
+        self.assertIn("not both", self.init("okf", "--all", ok=False))
         self.init(cwd=REPO, ok=False)
         self.init(cwd=self.root.parent, ok=False)
 
@@ -220,8 +231,8 @@ class InitSkillsTest(unittest.TestCase):
 
     def downgrade(self):
         """Turn an install into what the version before the rename made."""
-        record = json.loads(self.text(".agents/.nstack-init.json"))
-        (self.root / ".agents/.nstack-init.json").unlink()
+        record = json.loads(self.text(".agents/.nstack.json"))
+        (self.root / ".agents/.nstack.json").unlink()
         (self.root / ".claude/skills/nstack").unlink()
         (self.root / ".claude/skills").rmdir()
         (self.root / ".claude/skills").symlink_to("../.agents/skills")
@@ -233,16 +244,19 @@ class InitSkillsTest(unittest.TestCase):
         self.write(".claude/settings.json", json.dumps({"model": "x", "hooks": {"Stop": [
             {"hooks": [{"type": "command", "command": "python3 .agents/hooks/context_usage_hook.py claude"}]}]}}))
 
-    def test_replaces_an_install_from_before_the_rename(self):
+    def test_replaces_installs_from_before_the_renames(self):
         self.write(".claude/settings.json", json.dumps({"model": "x"}, indent=2) + "\n")
         before = files(self.root)
         self.init()
         new = files(self.root)
+        (self.root / ".agents/.nstack.json").rename(self.root / ".agents/.nstack-init.json")
+        self.init()
+        self.assertEqual(files(self.root), new)
         self.downgrade()
         self.init()
         self.assertEqual(files(self.root), new)
         self.downgrade()
-        self.init("--remove")
+        self.remove_all()
         self.assertEqual({k: v for k, v in files(self.root).items() if not k.startswith(".agents/docs/")}, before)
 
     def test_force_replaces_a_skills_link(self):
@@ -258,18 +272,90 @@ class InitSkillsTest(unittest.TestCase):
         return sorted(p.name for p in (self.root / ".agents/skills").iterdir())
 
     def test_chosen_skills_bring_what_they_need(self):
-        self.assertIn("grilling (needed by grill-with-docs)", self.init("--skills", "grill-with-docs"))
+        self.assertIn("grilling (needed by grill-with-docs)", self.init("grill-with-docs"))
         self.assertEqual(self.skills(), ["agent-docs", "domain-modeling", "grill-with-docs", "grilling"])
         self.assertFalse((self.root / ".codex/hooks.json").exists())  # no context-save, no hook
         self.assertFalse((self.root / ".agents/hooks").exists())
-        self.init("--skills", "context-restore")
+        self.init("context-restore")
         self.assertEqual(self.skills(), ["context-restore", "context-save"])
         self.assertTrue((self.root / ".codex/hooks.json").exists())
-        self.init("--skills", "grilling")
+        self.init("grilling")
         self.assertEqual(self.skills(), ["grilling"])
         self.assertFalse((self.root / ".codex/hooks.json").exists())
-        self.assertIn("no skill called nope", self.init("--skills", "nope", ok=False))
+        self.assertIn("no skill called nope", self.init("nope", ok=False))
         self.assertEqual(self.skills(), ["grilling"])
+
+    def test_add_and_remove(self):
+        self.init("okf")
+        self.assertIn("+ agent-docs (needed by domain-modeling)", self.nstack("add", "domain-modeling"))
+        self.assertEqual(self.skills(), ["agent-docs", "domain-modeling", "okf"])
+        self.assertIn("already has", self.nstack("add", "okf"))
+        self.assertIn("no skill called nope", self.nstack("add", "nope", ok=False))
+        self.assertIn("doesn't have grilling", self.nstack("remove", "grilling", ok=False))
+        self.assertIn("- domain-modeling (needs agent-docs)", self.nstack("remove", "agent-docs"))
+        self.assertEqual(self.skills(), ["okf"])
+        self.assertNotIn("agent-docs", self.text("AGENTS.md"))
+        self.nstack("add", "--all")
+        self.assertIn("already has every skill", self.nstack("add"))
+        self.write(".agents/skills/okf/SKILL.md", "edited")
+        self.assertIn("okf/SKILL.md", self.nstack("remove", "okf", ok=False))
+        self.assertIn("okf/SKILL.md", self.nstack("remove", "grilling", ok=False))
+        self.assertIn("grilling", self.skills())
+
+    def test_update(self):
+        cli, remote, other = (self.root.parent / name for name in ("cli", "remote.git", "other"))
+
+        def git(folder, *arguments):
+            subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@t", *arguments], check=True, capture_output=True)
+        shutil.copytree(REPO, cli, ignore=shutil.ignore_patterns(".git", ".context", "node_modules", "tests"))
+        git(cli, "init", "-q", "-b", "main")
+        git(cli, "add", ".")
+        git(cli, "commit", "-qm", "first")
+        self.assertIn("doesn't follow a branch", self.nstack("update", cli=cli, ok=False))
+        subprocess.run(["git", "clone", "-q", "--bare", str(cli), str(remote)], check=True)
+        git(cli, "remote", "add", "origin", str(remote))
+        git(cli, "fetch", "-q")
+        git(cli, "branch", "-q", "-u", "origin/main")
+        self.nstack("init", "okf", "grilling", cli=cli)
+        done = self.nstack("update", cli=cli)
+        self.assertIn(") is up to date", done)
+        self.assertIn("are up to date", done)
+
+        # A new version changes one skill, drops another, and changes the CLI itself.
+        subprocess.run(["git", "clone", "-q", str(remote), str(other)], check=True)
+        with (other / "skills/okf/SKILL.md").open("a") as file:
+            file.write("New advice\n")
+        shutil.rmtree(other / "skills/grilling")
+        script = other / "bin/nstack.ts"
+        script.write_text(script.read_text().replace("has older copies of", "NEW CODE has older copies of"))
+        git(other, "commit", "-qam", "feat: better okf")
+        git(other, "push", "-q")
+        before = files(self.root)
+        done = self.nstack("update", cli=cli)
+        self.assertIn("feat: better okf", done)
+        self.assertIn("--yes", done)
+        self.assertEqual(files(self.root), before)
+        self.assertNotIn("New advice", (cli / "skills/okf/SKILL.md").read_text())
+        done = self.nstack("update", "--yes", cli=cli)
+        self.assertIn("NEW CODE", done)
+        self.assertIn("- grilling", done)
+        self.assertIn("New advice", self.text(".agents/skills/okf/SKILL.md"))
+        self.assertEqual(self.skills(), ["okf"])
+
+        # Local work in the clone is never overwritten.
+        with (other / "skills/okf/SKILL.md").open("a") as file:
+            file.write("More\n")
+        git(other, "commit", "-qam", "more")
+        git(other, "push", "-q")
+        with (cli / "skills/okf/SKILL.md").open("a") as file:
+            file.write("Mine\n")
+        self.assertIn("couldn't install", self.nstack("update", "--yes", cli=cli, ok=False))
+        self.assertIn("Mine", (cli / "skills/okf/SKILL.md").read_text())
+        git(cli, "commit", "-qam", "mine")
+        self.assertIn("both have new commits", self.nstack("update", "--yes", cli=cli, ok=False))
+        # It also works outside a git repo, where there are no skills to refresh.
+        git(cli, "reset", "-q", "--hard", "HEAD~1")
+        self.assertIn("Updated nstack", self.nstack("update", "--yes", cli=cli, cwd=self.root.parent))
 
     def test_skills_that_are_called_exist_and_are_required(self):
         for file in (REPO / "skills").glob("*/SKILL.md"):
@@ -280,10 +366,10 @@ class InitSkillsTest(unittest.TestCase):
             for name in required:
                 self.assertTrue((REPO / "skills" / name / "SKILL.md").is_file(), name)
 
-    def choose(self, *keys):
+    def choose(self, *keys, command="init"):
         """Run the checklist in a real terminal, pressing each key after the screen settles."""
         master, slave = pty.openpty()
-        process = subprocess.Popen(["node", str(REPO / "bin/nstack-init.ts")], cwd=self.root,
+        process = subprocess.Popen(["node", str(REPO / "bin/nstack.ts"), command], cwd=self.root,
                                    stdin=slave, stdout=slave, stderr=slave, close_fds=True)
         output = b""
 
@@ -317,7 +403,7 @@ class InitSkillsTest(unittest.TestCase):
         down = "\x1b[B"
         self.assertEqual(self.choose("\r")[0], 0)
         self.assertEqual(self.skills(), ["context-restore", "context-save", "plan-eng-review"])  # ticked at first
-        self.init("--remove")
+        self.remove_all()
         code, screen = self.choose("a", "a", "\r", *[down] * names.index("grill-with-docs"), " ", "\r")
         self.assertEqual(code, 0, screen)
         self.assertIn("Select at least one", screen)
@@ -333,6 +419,19 @@ class InitSkillsTest(unittest.TestCase):
         self.assertEqual(files(self.root), before)
         self.assertEqual(self.choose("a", "\r")[0], 0)
         self.assertEqual(self.skills(), names)
+
+        # "remove" lists what is here, "add" lists the rest.
+        code, screen = self.choose(*[down] * names.index("grilling"), " ", "\r", command="remove")
+        self.assertEqual(code, 0, screen)
+        self.assertIn("needs grilling", screen)
+        self.assertEqual(self.skills(), [n for n in names if n not in ("grill-with-docs", "grilling", "improve-codebase-architecture")])
+        code, screen = self.choose(down, " ", "\r", command="add")
+        self.assertEqual(code, 0, screen)
+        self.assertIn("0 of 3 selected", screen)
+        self.assertNotIn("okf  ", screen.split("now has")[0])
+        self.assertIn("grilling", self.skills())
+        code, screen = self.choose("a", "\r", command="remove")
+        self.assertEqual((code, (self.root / "AGENTS.md").exists(), (self.root / ".claude").exists()), (0, False, False), screen)
 
     def test_manifests_agree(self):
         portable = json.loads((REPO / "plugin.json").read_text())
