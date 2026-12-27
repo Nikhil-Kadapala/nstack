@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import pty
+import re
 import select
 import subprocess
 import tempfile
@@ -156,12 +157,14 @@ class InitSkillsTest(unittest.TestCase):
         self.assertIn("no skill called nope", self.init("--skills", "nope", ok=False))
         self.assertEqual(self.skills(), ["grilling"])
 
-    def test_required_skills_exist(self):
-        for skill in (REPO / "skills").iterdir():
-            for line in (skill / "SKILL.md").read_text().split("---")[1].splitlines():
-                if line.startswith("  requires:"):
-                    for name in line.split(":")[1].split():
-                        self.assertTrue((REPO / "skills" / name / "SKILL.md").is_file(), name)
+    def test_skills_that_are_called_exist_and_are_required(self):
+        for file in (REPO / "skills").glob("*/SKILL.md"):
+            _, header, body = file.read_text().split("---", 2)
+            required = set(re.findall(r"^  requires: (.*)", header, re.M)[0].split()) if "  requires:" in header else set()
+            called = {name for line in body.splitlines() if "Skill tool" in line for name in re.findall(r'"([a-z]+(?:-[a-z]+)*)"', line)}
+            self.assertLessEqual(called, required, file)
+            for name in required:
+                self.assertTrue((REPO / "skills" / name / "SKILL.md").is_file(), name)
 
     def choose(self, *keys):
         """Run the checklist in a real terminal, pressing each key after the screen settles."""
