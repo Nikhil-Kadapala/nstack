@@ -62,6 +62,17 @@ extends = ":workspace"
 ".agents/docs" = "write"
 ```
 
+## Open Knowledge Format
+
+The `okf` skill covers OKF folders anywhere else. Its instructions are ours; its field reference, templates, upgrade steps and validator are unchanged copies from the [official repo](https://github.com/open-knowledge-format/open-knowledge-format) (Apache 2.0). The validator needs PyYAML.
+
+```bash
+npm run okf:check     # has the format or the official skill changed since our copy?
+npm run okf:update    # copy the new files, then review them with git diff
+```
+
+`npm test` fails if a copied file was edited, or if `okf` and `agent-docs` name different OKF versions.
+
 ## Layout
 
 | Path | What it holds |
@@ -71,4 +82,5 @@ extends = ":workspace"
 | `plugin.json`, `.claude-plugin/plugin.json` | This repo's own manifests. Keep them matching; `init-skills` builds the installed ones from `plugin.json` |
 | `templates/` | The `AGENTS.md` section and the starter docs index. A line that starts with `{{skill}}` is used only when that skill is chosen, so add one for each new skill |
 | `bin/init-skills.ts`, `bin/pick.ts` | The installer and its checklist |
+| `scripts/` | Tools for working on this repo. They aren't installed anywhere |
 | `tests/` | `npm install` once, then `npm test` (type check and tests) |

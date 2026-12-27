@@ -7,6 +7,7 @@
 Skills are in `.agents/skills/`. Use the one that fits:
 
 {{agent-docs}}- `agent-docs`: write or update the docs above
+{{okf}}- `okf`: write or check Open Knowledge Format files anywhere else in the repo
 {{domain-modeling}}- `domain-modeling`: settle what a term means, or record a decision that is hard to reverse
 {{codebase-design}}- `codebase-design`: design or change a module's interface
 {{plan-eng-review}}- `plan-eng-review`: review a plan before coding starts

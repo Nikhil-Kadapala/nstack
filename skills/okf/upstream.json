@@ -1,0 +1,15 @@
+{
+  "repo": "open-knowledge-format/open-knowledge-format",
+  "commit": "dfef2d1572aba0f9a1b7d305f6cf02836b62cce1",
+  "okf_version": "0.3",
+  "files": {
+    "LICENSE.md": "6b0b1270ff0ca8f03867efcd09ba6ddb6392b1e1",
+    "SPEC.md": "0dc3f7aa0fc710e588ba918eb115935d41eb2943",
+    "skills/okf-generate/SKILL.md": "da0f7b2f9590c3bd260b75b8d979c1971c64901f",
+    "skills/okf-generate/references/attested-computations.md": "6cb6797666f5ba9746952494bf44c1fa731789af",
+    "skills/okf-generate/references/frontmatter.md": "dc277a9240b0e9198a9fd818a72af5b38aea8fc8",
+    "skills/okf-generate/references/migration.md": "9dec733b685f5d68badc574da41f705851bd6adc",
+    "skills/okf-generate/references/templates.md": "b3d4dad1acdda0fb1211b06c113d55c7d6edb087",
+    "skills/okf-generate/scripts/validate.py": "22be8fd1626a73475a87cacda7e3fa280deaa2fe"
+  }
+}

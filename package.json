@@ -19,6 +19,8 @@
   },
   "scripts": {
     "typecheck": "tsc",
+    "okf:check": "node scripts/okf-upstream.ts",
+    "okf:update": "node scripts/okf-upstream.ts update",
     "test": "tsc && python3 -m unittest discover -s tests"
   },
   "devDependencies": {
