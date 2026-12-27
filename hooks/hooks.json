@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"${CLAUDE_PLUGIN_ROOT}/hooks/context_usage_hook.py\"; [ ! -f \"$f\" ] || python3 \"$f\" claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"${CLAUDE_PLUGIN_ROOT}/hooks/context_usage_hook.py\"; [ ! -f \"$f\" ] || python3 \"$f\" claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,3 @@
+interface:
+  display_name: "Context Restore"
+  short_description: "Resume from a saved working context"

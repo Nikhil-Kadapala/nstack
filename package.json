@@ -1,0 +1,27 @@
+{
+  "name": "init-skills",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pick skills and set them up as a plugin in the current git repo",
+  "type": "module",
+  "bin": {
+    "init-skills": "bin/init-skills.ts"
+  },
+  "files": [
+    "bin",
+    "hooks",
+    "skills",
+    "plugin.json"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "tsc && python3 -m unittest discover -s tests"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
+  }
+}

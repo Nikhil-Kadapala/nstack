@@ -1,0 +1,9 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "nstack",
+  "version": "0.1.0",
+  "description": "Nikhil's skills and hooks for coding agents",
+  "author": {
+    "name": "Nikhil Kadapala"
+  }
+}

@@ -1,0 +1,224 @@
+"""Run: python3 -m unittest discover -s tests"""
+import hashlib
+import json
+import os
+import pty
+import select
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def files(root):
+    return {str(p.relative_to(root)): os.readlink(p) if p.is_symlink() else p.read_bytes()
+            for p in root.rglob("*") if ".git" not in p.relative_to(root).parts and (p.is_symlink() or p.is_file())}
+
+
+class InitSkillsTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve() / "my project"
+        self.root.mkdir()
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+
+    def init(self, *arguments, cwd=None, ok=True):
+        if "--remove" not in arguments and "--skills" not in arguments:
+            arguments += ("--skills", "all")
+        done = subprocess.run(["node", str(REPO / "bin/init-skills.ts"), *arguments],
+                              cwd=cwd or self.root, capture_output=True, text=True)
+        self.assertEqual(done.returncode == 0, ok, done.stderr)
+        self.assertNotIn("    at ", done.stderr)  # a stack trace
+        return done.stdout + done.stderr
+
+    def write(self, relative, text):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+    def test_installs_every_skill_from_a_subfolder(self):
+        (self.root / "src").mkdir()
+        self.init(cwd=self.root / "src")
+        for skill in (REPO / "skills").glob("*/SKILL.md"):
+            self.assertTrue((self.root / ".agents" / skill.relative_to(REPO)).is_file())
+            for agent in ("claude", "codex"):
+                self.assertTrue((self.root / f".{agent}" / skill.relative_to(REPO)).is_file())
+        for agent in ("claude", "codex"):
+            self.assertEqual(os.readlink(self.root / f".{agent}/skills"), "../.agents/skills")
+            manifest = json.loads((self.root / f".{agent}-plugin/plugin.json").read_text())
+            self.assertEqual(manifest["name"], "nstack")
+            self.assertTrue((self.root / manifest["skills"]).is_dir())
+        self.assertTrue(os.access(self.root / ".agents/skills/context-save/scripts/context-store.sh", os.R_OK))
+
+    def test_rerun_changes_nothing_and_remove_restores(self):
+        self.write(".agents/skills/mine/SKILL.md", "mine")
+        self.write(".codex/hooks.json", json.dumps(
+            {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "other"}]}]}}, indent=2) + "\n")
+        before = files(self.root)
+        self.init()
+        installed = files(self.root)
+        self.assertEqual(len(json.loads(installed[".codex/hooks.json"])["hooks"]["Stop"]), 2)
+        self.init()
+        self.assertEqual(files(self.root), installed)
+        self.init("--remove")
+        self.assertEqual(files(self.root), before)
+        self.assertFalse((self.root / ".claude").exists())
+
+    def test_edits_and_existing_files_need_force(self):
+        existing = self.write(".agents/skills/grilling/SKILL.md", "theirs")
+        before = files(self.root)
+        self.assertIn("grilling/SKILL.md", self.init(ok=False))
+        self.assertEqual(files(self.root), before)
+        self.init("--force")
+        self.assertNotEqual(existing.read_text(), "theirs")
+        existing.write_text("edited")
+        self.init(ok=False)
+        self.init("--remove", ok=False)
+        self.assertEqual(existing.read_text(), "edited")
+
+    def test_refresh_drops_files_gone_from_the_source(self):
+        self.init()
+        record = self.root / ".agents/.init-skills.json"
+        gone = self.write(".agents/skills/gone/SKILL.md", "old")
+        state = json.loads(record.read_text())
+        state["files"][".agents/skills/gone/SKILL.md"] = hashlib.sha256(b"old").hexdigest()
+        record.write_text(json.dumps(state))
+        self.init()
+        self.assertFalse(gone.parent.exists())
+
+    def test_existing_skills_folder_and_settings_are_kept(self):
+        self.write(".claude/skills/mine/SKILL.md", "mine")
+        self.write(".claude/settings.json", json.dumps({"model": "x", "hooks": {"Stop": [
+            {"matcher": "", "hooks": [{"type": "command", "command": "other"}]}]}}, indent=2) + "\n")
+        before = files(self.root)
+        self.init()
+        self.init()
+        self.assertTrue((self.root / ".claude/skills/grilling/SKILL.md").is_file())
+        settings = json.loads((self.root / ".claude/settings.json").read_text())
+        self.assertEqual((settings["model"], len(settings["hooks"]["Stop"])), ("x", 2))
+        self.init("--remove")
+        self.assertEqual(files(self.root), before)
+
+    def test_refuses_without_changing_anything(self):
+        def refuses(text, *arguments):
+            before = files(self.root)
+            self.assertIn(text, self.init(*arguments, ok=False))
+            self.assertEqual(files(self.root), before)
+
+        self.write(".codex/hooks.json", "not json")
+        refuses("hooks.json")
+        (self.root / ".codex/hooks.json").unlink()
+        (self.root / ".claude").mkdir()
+        (self.root / ".claude/skills").symlink_to("../elsewhere")
+        refuses(".claude/skills", "--force")
+        (self.root / ".claude/skills").unlink()
+        self.write(".claude-plugin/plugin.json", "their plugin")
+        refuses(".claude-plugin/plugin.json")
+        refuses("nothing to remove", "--remove")
+        self.init(cwd=REPO, ok=False)
+        self.init(cwd=self.root.parent, ok=False)
+
+    def test_hook_commands(self):
+        self.init()
+        script = self.root / ".agents/hooks/context_usage_hook.py"
+        for agent, name in (("claude", ".claude/settings.json"), ("codex", ".codex/hooks.json")):
+            command = json.loads((self.root / name).read_text())["hooks"]["Stop"][0]["hooks"][0]["command"]
+
+            def run():
+                done = subprocess.run(["sh", "-c", command], cwd=self.root, capture_output=True, text=True, input="{}",
+                                      env={**os.environ, "CLAUDE_PROJECT_DIR": str(self.root), "CONTEXT_SAVE_DEBUG": "1"})
+                self.assertEqual((done.returncode, done.stdout), (0, ""))
+                return done.stderr
+            self.assertIn("ignoring event", run())
+            script.rename(script.with_suffix(".off"))
+            self.assertEqual(run(), "")  # a missing script must not block the agent
+            script.with_suffix(".off").rename(script)
+
+    def skills(self):
+        return sorted(p.name for p in (self.root / ".agents/skills").iterdir())
+
+    def test_chosen_skills_bring_what_they_need(self):
+        self.assertIn("grilling (needed by grill-with-docs)", self.init("--skills", "grill-with-docs"))
+        self.assertEqual(self.skills(), ["domain-modeling", "grill-with-docs", "grilling"])
+        self.assertFalse((self.root / ".claude/settings.json").exists())  # no context-save, no hook
+        self.assertFalse((self.root / ".agents/hooks").exists())
+        self.init("--skills", "context-restore")
+        self.assertEqual(self.skills(), ["context-restore", "context-save"])
+        self.assertTrue((self.root / ".codex/hooks.json").exists())
+        self.init("--skills", "grilling")
+        self.assertEqual(self.skills(), ["grilling"])
+        self.assertFalse((self.root / ".codex/hooks.json").exists())
+        self.assertIn("no skill called nope", self.init("--skills", "nope", ok=False))
+        self.assertEqual(self.skills(), ["grilling"])
+
+    def test_required_skills_exist(self):
+        for skill in (REPO / "skills").iterdir():
+            for line in (skill / "SKILL.md").read_text().split("---")[1].splitlines():
+                if line.startswith("  requires:"):
+                    for name in line.split(":")[1].split():
+                        self.assertTrue((REPO / "skills" / name / "SKILL.md").is_file(), name)
+
+    def choose(self, *keys):
+        """Run the checklist in a real terminal, pressing each key after the screen settles."""
+        master, slave = pty.openpty()
+        process = subprocess.Popen(["node", str(REPO / "bin/init-skills.ts")], cwd=self.root,
+                                   stdin=slave, stdout=slave, stderr=slave, close_fds=True)
+        output = b""
+
+        def settle(until=None):
+            nonlocal output
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                ready = select.select([master], [], [], 0.15)[0]
+                if ready:
+                    try:
+                        chunk = os.read(master, 65536)
+                    except OSError:
+                        return
+                    if not chunk:
+                        return
+                    output += chunk
+                elif until is None or until in output:
+                    return
+        settle(b"selected")
+        for key in keys:
+            os.write(master, key.encode())
+            settle()
+        code = process.wait(10)
+        settle()
+        os.close(slave)  # closing it earlier can drop the last output
+        os.close(master)
+        return code, output.decode()
+
+    def test_checklist(self):
+        names = sorted(p.parent.name for p in (REPO / "skills").glob("*/SKILL.md"))
+        down = "\x1b[B"
+        code, screen = self.choose("\r", *[down] * names.index("grill-with-docs"), " ", "\r")
+        self.assertEqual(code, 0, screen)
+        self.assertIn("Select at least one", screen)
+        self.assertIn("needed by grill-with-docs", screen)
+        self.assertEqual(self.skills(), ["domain-modeling", "grill-with-docs", "grilling"])
+        before = files(self.root)
+        for cancel in ("\x1b", "\x03"):
+            code, screen = self.choose("a", cancel)
+            self.assertEqual((code, files(self.root)), (1, before))
+            self.assertTrue(screen.rstrip().endswith("Nothing was changed."))
+            self.assertIn("\x1b[?25h", screen)  # the cursor comes back
+        self.assertEqual(self.choose("\r")[0], 0)  # starts from what is installed
+        self.assertEqual(files(self.root), before)
+        self.assertEqual(self.choose("a", "\r")[0], 0)
+        self.assertEqual(self.skills(), names)
+
+    def test_manifests_agree(self):
+        portable = json.loads((REPO / "plugin.json").read_text())
+        portable.pop("$schema")
+        self.assertEqual(portable, json.loads((REPO / ".claude-plugin/plugin.json").read_text()))
+
+
+if __name__ == "__main__":
+    unittest.main()
