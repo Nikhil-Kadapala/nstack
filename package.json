@@ -3,6 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "description": "Choose skills and keep them in a git repo as a plugin",
+  "license": "MIT AND Apache-2.0",
   "type": "module",
   "bin": {
     "nstack": "bin/nstack.ts"

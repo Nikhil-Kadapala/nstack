@@ -99,3 +99,19 @@ npm run okf:update    # copy the new files, then review them with git diff
 | `src/install.ts`, `src/ui.ts` | Installing into a repo, and the banner, lists and questions. No packages are needed to run them |
 | `scripts/` | Tools for working on this repo. They aren't installed anywhere |
 | `tests/` | `npm install` once, then `npm test` (type check and tests) |
+
+## Credits
+
+Most of these skills started as someone else's work. Thank you to the authors:
+
+| Source | Skills here | What changed |
+|---|---|---|
+| [gstack](https://github.com/garrytan/gstack) by Garry Tan (MIT) | `context-save`, `context-restore`, `plan-eng-review` | Telemetry, update checks and gstack's own scripts are gone. The two context skills are rewritten, and save inside the repo |
+| [skills](https://github.com/mattpocock/skills) by Matt Pocock (MIT) | `codebase-design`, `domain-modeling`, `grill-with-docs`, `grilling`, `improve-codebase-architecture` | Mostly his text. The glossary and ADRs live in `.agents/docs/` |
+| [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) (Apache 2.0) | `okf`, and the format that `agent-docs` uses | `okf` has its own instructions, around unchanged files from the official `okf-generate` skill |
+
+The look of the CLI is modeled on [skills.sh](https://skills.sh).
+
+## License
+
+[MIT](LICENSE), except the files copied from OKF in `skills/okf/`, which stay under [Apache 2.0](skills/okf/LICENSE.md). Each skill adapted from another project keeps that project's license in its folder, so it goes along when the skill is installed in a repo. When you add a skill from elsewhere, copy its license in too, and add it to the table above.
